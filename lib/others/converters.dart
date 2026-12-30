@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:badgemagic/models/clipart.dart';
 import 'package:badgemagic/others/byte_array_utils.dart';
-import 'package:badgemagic/others/clipart_image_processor.dart';
 import 'package:badgemagic/others/data_to_bytearray_converter.dart';
 import 'package:badgemagic/others/file_helper.dart';
 import 'package:badgemagic/others/image_utils.dart';
@@ -25,11 +25,28 @@ class Converters {
 
   static final Map<String, List<List<bool>>> _characterCache = {};
 
-  List<List<int>> _buildClipartMatrix(List<List<int>> imageData) {
-    imageData = ClipartImageProcessor.normalizeClipartHeight(imageData);
-    imageData = ClipartImageProcessor.trimEmptyPadding(imageData);
-    if (imageData.isEmpty) return const [];
-    return ClipartImageProcessor.addClipartSideMargins(imageData);
+  /// The pixels to show for the clipart placeholder with this [index], or an
+  /// empty list if that clipart no longer exists.
+  Future<List<List<int>>> _clipartMatrix(int index) async {
+    final key = controllerData.imageCache.keys.firstWhere(
+      (cacheKey) =>
+          cacheKey == index ||
+          (cacheKey is List && cacheKey.length > 1 && cacheKey[1] == index),
+      orElse: () => index,
+    );
+    if (key is List) {
+      try {
+        return Clipart.fromJson(await fileHelper.readFromFile(key[0])).matrix;
+      } catch (e) {
+        logger.w('Skipping unreadable clipart ${key[0]}: $e');
+        return const [];
+      }
+    }
+    if (index >= controllerData.vectors.length) return const [];
+    return Clipart(
+      pixels:
+          await imageUtils.generateLedHexMatrix(controllerData.vectors[index]),
+    ).matrix;
   }
 
   List<List<bool>> _charCodeToBoolMatrix(String hex) {
@@ -254,20 +271,7 @@ class Converters {
           }
         } else if (segment['type'] == 'image') {
           int index = segment['index'];
-          var key = controllerData.imageCache.keys.toList()[index];
-          List<List<int>> imageData;
-          if (key is List) {
-            String filename = key[0];
-            List<dynamic>? decodedData =
-                await fileHelper.readFromFile(filename);
-            final List<List<dynamic>> image =
-                decodedData!.cast<List<dynamic>>();
-            imageData = image.map((list) => list.cast<int>()).toList();
-          } else {
-            imageData = await imageUtils
-                .generateLedHexMatrix(controllerData.vectors[index]);
-          }
-          final clipartMatrix = _buildClipartMatrix(imageData);
+          final clipartMatrix = await _clipartMatrix(index);
           if (clipartMatrix.isEmpty) continue;
           for (int row = 0; row < 11; row++) {
             combinedMatrix[row].addAll(clipartMatrix[row].map((v) => v == 1));
@@ -414,23 +418,7 @@ class Converters {
         }
       } else if (segment['type'] == 'image') {
         int index = segment['index'];
-        final key = controllerData.imageCache.keys.firstWhere(
-          (cacheKey) =>
-              cacheKey == index ||
-              (cacheKey is List && cacheKey.length > 1 && cacheKey[1] == index),
-          orElse: () => index,
-        );
-        List<List<int>> imageData;
-        if (key is List) {
-          String filename = key[0];
-          List<dynamic>? decodedData = await fileHelper.readFromFile(filename);
-          final List<List<dynamic>> image = decodedData!.cast<List<dynamic>>();
-          imageData = image.map((list) => list.cast<int>()).toList();
-        } else {
-          imageData = await imageUtils
-              .generateLedHexMatrix(controllerData.vectors[index]);
-        }
-        final clipartMatrix = _buildClipartMatrix(imageData);
+        final clipartMatrix = await _clipartMatrix(index);
         if (clipartMatrix.isEmpty) continue;
         for (int row = 0; row < 11; row++) {
           combinedMatrix[row].addAll(clipartMatrix[row].map((v) => v == 1));

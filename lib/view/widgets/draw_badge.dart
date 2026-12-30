@@ -5,31 +5,24 @@ import 'package:badgemagic/view/widgets/badge_paint.dart';
 import 'package:badgemagic/utils/badge_utils.dart';
 
 class BMBadge extends StatefulWidget {
-  final void Function(DrawBadgeProvider provider)? providerInit;
-  final List<List<bool>>? badgeGrid;
+  final DrawBadgeProvider provider;
 
-  const BMBadge({super.key, this.providerInit, this.badgeGrid});
+  /// The first and last column that will be saved.
+  final (int, int)? bounds;
+
+  const BMBadge({super.key, required this.provider, this.bounds});
 
   @override
   State<BMBadge> createState() => _BMBadgeState();
 }
 
 class _BMBadgeState extends State<BMBadge> {
-  final drawProvider = DrawBadgeProvider();
+  DrawBadgeProvider get drawProvider => widget.provider;
   final badgeUtils = BadgeUtils();
   Offset? dragStart;
 
   static const int gridWidth = 44;
   static const int gridHeight = 11;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.providerInit != null) widget.providerInit!(drawProvider);
-    if (widget.badgeGrid != null) {
-      drawProvider.updateDrawViewGrid(widget.badgeGrid!);
-    }
-  }
 
   Size _getBadgeRenderSize() {
     final renderBox = context.findRenderObject() as RenderBox?;
@@ -206,7 +199,8 @@ class _BMBadgeState extends State<BMBadge> {
           aspectRatio: 4.0,
           child: Consumer<DrawBadgeProvider>(
             builder: (_, value, __) => CustomPaint(
-              painter: BadgePaint(grid: value.getDrawViewGrid()),
+              painter: BadgePaint(
+                  grid: value.getDrawViewGrid(), bounds: widget.bounds),
               size: Size(width, width / 4.0),
             ),
           ),

@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:badgemagic/models/clipart.dart';
 import 'package:badgemagic/others/byte_array_utils.dart';
 import 'package:badgemagic/others/file_helper.dart';
 import 'package:badgemagic/others/image_utils.dart';
@@ -7,15 +8,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 class InlineImageProvider extends ChangeNotifier {
-  InlineImageProvider();
-
-  // Share the library but keep cursor, controller and frame selection local.
-  InlineImageProvider.forEditor(InlineImageProvider library) {
-    vectors = library.vectors;
-    imageCache = library.imageCache;
-    clipartsCache = library.clipartsCache;
-  }
-
   Future<void> reloadSavedBadgeCache() async {
     savedBadgeCache = await FileHelper.readBadgeFiles();
     notifyListeners();
@@ -25,29 +17,9 @@ class InlineImageProvider extends ChangeNotifier {
 
   List<MapEntry<String, Map<String, dynamic>>> savedBadgeCache = [];
 
-  Set<int> availableKeys = {};
-
-  bool isBackSpacePressed = false;
-
-  void setBackSpacePressed(bool value) {
-    isBackSpacePressed = value;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      notifyListeners();
-    });
-  }
-
-  bool isSavedBadgeData = false;
-
   List<String> vectors = [];
 
-  Map<String, List<List<int>>?> clipartsCache = {};
-
-  void setIsSavedBadgeData(bool value) {
-    isSavedBadgeData = value;
-    notifyListeners();
-  }
-
-  bool getIsSavedBadgeData() => isSavedBadgeData;
+  Map<String, Clipart> clipartsCache = {};
 
   Future<void> initVectors() async {
     vectors.clear();
@@ -65,40 +37,29 @@ class InlineImageProvider extends ChangeNotifier {
     }
   }
 
-  int controllerLength = 0;
-
   ImageUtils imageUtils = ImageUtils();
 
   TextEditingController message = TextEditingController();
 
-  TextEditingController? activeFrameController;
-
-  String? savedMultiFrameText;
-
-  int? savedActiveFrameIndex;
-
   TextEditingController getController() => message;
 
-  late int selectedVector;
-
-  BuildContext? context;
-
-  void setContext(BuildContext context) {
-    this.context = context;
-  }
-
-  BuildContext? get getContext => context;
-
   Map<Object, Uint8List?> imageCache = {};
+
+  /// The key of a saved clipart in [imageCache], or null if it isn't there.
+  Object? clipartKey(String filename) {
+    for (final key in imageCache.keys) {
+      if (key is List && key.isNotEmpty && key[0] == filename) return key;
+    }
+    return null;
+  }
 
   void notify() {
     notifyListeners();
   }
 
   void removeFromCache(String filename) {
-    imageCache.removeWhere(
-      (key, value) => key is List && key.isNotEmpty && key[0] == filename,
-    );
+    clipartsCache.remove(filename);
+    imageCache.remove(clipartKey(filename));
     logger.d('Removed from cache: $filename');
     notifyListeners();
   }
@@ -132,9 +93,10 @@ class InlineImageProvider extends ChangeNotifier {
     }
     logger.d('Inserting image at index: $index');
     String placeholder = index < 10 ? '<<0$index>>' : '<<$index>>';
-    final target = activeFrameController ?? message;
-    int cursorPos =
-        target.selection.baseOffset == -1 ? 0 : target.selection.baseOffset;
+    final target = message;
+    int cursorPos = target.selection.baseOffset == -1
+        ? target.text.length
+        : target.selection.baseOffset;
     String beforeCursor = target.text.substring(0, cursorPos);
     String afterCursor = target.text.substring(cursorPos);
     target.text = beforeCursor + placeholder + afterCursor;

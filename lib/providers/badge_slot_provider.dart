@@ -4,6 +4,14 @@ class BadgeSlotProvider with ChangeNotifier {
   final Set<String> _selectedBadges = {};
   static const int maxSelectedBadges = 8;
 
+  bool _isSelecting = false;
+  bool get isSelecting => _isSelecting;
+
+  void startSelecting() {
+    _isSelecting = true;
+    notifyListeners();
+  }
+
   Set<String> get selectedBadges => _selectedBadges;
 
   bool isSelected(String badgeKey) => _selectedBadges.contains(badgeKey);
@@ -20,19 +28,10 @@ class BadgeSlotProvider with ChangeNotifier {
     }
   }
 
-  /// Keeps a renamed badge selected, in the same position.
-  void renameSelection(String oldKey, String newKey) {
-    if (!_selectedBadges.contains(oldKey)) return;
-    final renamed = [
-      for (final key in _selectedBadges) key == oldKey ? newKey : key
-    ];
-    _selectedBadges
-      ..clear()
-      ..addAll(renamed);
-    notifyListeners();
-  }
-
+  /// Ends selecting and forgets which badges were selected.
   void clearSelections() {
+    if (!_isSelecting && _selectedBadges.isEmpty) return;
+    _isSelecting = false;
     _selectedBadges.clear();
     notifyListeners();
   }

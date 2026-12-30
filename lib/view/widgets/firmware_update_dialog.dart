@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:badgemagic/theme/app_colors.dart';
+import 'package:badgemagic/theme/color.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -102,8 +104,8 @@ class _FirmwareUpdateDialogState extends State<FirmwareUpdateDialog> {
         return AlertDialog(
           title: Row(
             children: [
-              const Icon(Icons.integration_instructions_outlined,
-                  color: Colors.red),
+              Icon(Icons.integration_instructions_outlined,
+                  color: context.colors.accent),
               const SizedBox(width: 8),
               Text(l10n.flashUsbConfirmationTitle),
             ],
@@ -115,8 +117,9 @@ class _FirmwareUpdateDialogState extends State<FirmwareUpdateDialog> {
                 const SizedBox(height: 16),
                 Text(
                   l10n.batteryDesolderedWarning,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, color: Colors.red),
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: context.colors.accent),
                 ),
                 const SizedBox(height: 8),
                 InkWell(
@@ -129,8 +132,8 @@ class _FirmwareUpdateDialogState extends State<FirmwareUpdateDialog> {
                   },
                   child: Text(
                     l10n.batteryDesolderedLink,
-                    style: const TextStyle(
-                      color: Colors.blue,
+                    style: TextStyle(
+                      color: context.colors.accent,
                       decoration: TextDecoration.underline,
                       fontSize: 13,
                     ),
@@ -221,7 +224,7 @@ class _FirmwareUpdateDialogState extends State<FirmwareUpdateDialog> {
     return AlertDialog(
       title: Row(
         children: [
-          const Icon(Icons.usb, color: Colors.red),
+          Icon(Icons.usb, color: context.colors.accent),
           const SizedBox(width: 10),
           Text(l10n.newFirmwareVersionFound),
         ],
@@ -238,13 +241,13 @@ class _FirmwareUpdateDialogState extends State<FirmwareUpdateDialog> {
           const SizedBox(height: 16),
           if (_isFlashing) ...[
             LinearProgressIndicator(
-              color: Colors.red,
-              backgroundColor: Colors.red.shade100,
+              color: colorPrimary,
+              backgroundColor: context.colors.muted,
             ),
             const SizedBox(height: 6),
             Text(
               _flashStatusText,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+              style: TextStyle(fontSize: 12, color: context.colors.textMuted),
             ),
           ] else ...[
             Row(
@@ -253,7 +256,7 @@ class _FirmwareUpdateDialogState extends State<FirmwareUpdateDialog> {
                   width: 24,
                   height: 24,
                   child: Checkbox(
-                    activeColor: Colors.red,
+                    activeColor: colorPrimary,
                     value: _dontRemindAgain,
                     onChanged: (bool? value) {
                       setState(() {
@@ -288,8 +291,8 @@ class _FirmwareUpdateDialogState extends State<FirmwareUpdateDialog> {
           if (Platform.isAndroid || Platform.isLinux)
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
+                backgroundColor: colorPrimary,
+                foregroundColor: colorOnPrimary,
               ),
               icon: const Icon(Icons.usb, size: 18),
               onPressed: _startUsbFlash,
@@ -297,8 +300,8 @@ class _FirmwareUpdateDialogState extends State<FirmwareUpdateDialog> {
             ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
+              backgroundColor: colorPrimary,
+              foregroundColor: colorOnPrimary,
             ),
             onPressed: () async {
               if (_dontRemindAgain) {

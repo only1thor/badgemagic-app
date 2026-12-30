@@ -1,41 +1,72 @@
-import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:badgemagic/theme/app_colors.dart';
+import 'package:badgemagic/theme/color.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme/app_radius.dart';
-import '../../theme/color.dart';
+/// A setting that is either on or off.
+class SwitchSetting extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final IconData? icon;
+  final bool value;
+  final ValueChanged<bool> onChanged;
 
-Widget buildSwitchCard({
-  required String title,
-  required String subtitle,
-  required bool value,
-  required ValueChanged<bool> onChanged,
-  IconData? icon,
-  Color activeColor = colorPrimary,
-}) {
-  return Card(
-    elevation: 0,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppRadius.medium),
-      side: BorderSide(color: Colors.grey.shade300),
-    ),
-    child: SwitchListTile(
-      secondary: icon != null
-          ? Icon(icon, color: value ? activeColor : Colors.grey)
-          : null,
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: const TextStyle(fontSize: 12),
-      ),
-      activeColor: activeColor,
+  const SwitchSetting({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.icon,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      secondary: icon == null
+          ? null
+          : Icon(icon,
+              color: value ? context.colors.accent : context.colors.textMuted),
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle!),
+      activeTrackColor: colorPrimary,
       value: value,
       onChanged: onChanged,
-    ),
-  );
+    );
+  }
+}
+
+/// Settings that belong together, on one card below a title.
+class SettingsGroup extends StatelessWidget {
+  final String title;
+  final List<Widget> children;
+
+  const SettingsGroup({super.key, required this.title, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            child: Semantics(
+              header: true,
+              child: Text(title,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+          ),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

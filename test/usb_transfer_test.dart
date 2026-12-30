@@ -1,36 +1,19 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:badgemagic/l10n/app_localizations.dart';
-import 'package:badgemagic/others/globals.dart' as globals;
 import 'package:badgemagic/others/localization_service.dart';
-import 'package:badgemagic/providers/animation_badge_provider.dart';
-import 'package:badgemagic/providers/badge_scan_provider.dart';
-import 'package:badgemagic/providers/font_provider.dart';
 import 'package:badgemagic/providers/inline_image_provider.dart';
 import 'package:badgemagic/providers/service_locator.dart';
-import 'package:badgemagic/providers/speed_dial_provider.dart';
 import 'package:badgemagic/providers/usb_transfer_provider.dart';
 import 'package:badgemagic/view/home_screen.dart';
 import 'package:badgemagic/view/widgets/ble_progress_dialog_controller.dart';
-import 'package:flutter_localizations/flutter_localizations.dart'
-    as flutter_localizations;
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
-import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class _FakePathProvider extends PathProviderPlatform {
-  final String path;
-
-  _FakePathProvider(this.path);
-
-  @override
-  Future<String?> getApplicationDocumentsPath() async => path;
-}
+import 'test_app.dart';
 
 class _FakeUsb extends UsbTransferProvider {
   bool found = true;
@@ -67,7 +50,7 @@ void main() {
 
   setUp(() async {
     documents = Directory.systemTemp.createTempSync('usb_transfer_test');
-    PathProviderPlatform.instance = _FakePathProvider(documents.path);
+    PathProviderPlatform.instance = FakePathProvider(documents.path);
     SharedPreferences.setMockInitialValues(
         {'usb_transfer_enabled': true, 'badge_text': 'Hello'});
     setupLocator();
@@ -90,33 +73,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.runAsync(images.generateImageCache);
     images.isCacheInitialized = true;
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider<InlineImageProvider>.value(value: images),
-          ChangeNotifierProvider<FontProvider>.value(
-              value: GetIt.instance<FontProvider>()),
-          ChangeNotifierProvider<BadgeScanProvider>.value(
-              value: GetIt.instance<BadgeScanProvider>()),
-          ChangeNotifierProvider(create: (_) => AnimationBadgeProvider()),
-          ChangeNotifierProvider(
-              create: (context) =>
-                  SpeedDialProvider(context.read<AnimationBadgeProvider>())),
-          ChangeNotifierProvider<UsbTransferProvider>.value(value: usb),
-        ],
-        child: ScreenUtilInit(
-          designSize: const Size(360, 690),
-          builder: (_, __) => MaterialApp(
-            scaffoldMessengerKey: globals.scaffoldMessengerKey,
-            localizationsDelegates: const [
-              ...AppLocalizations.localizationsDelegates,
-              flutter_localizations.GlobalMaterialLocalizations.delegate,
-            ],
-            home: const HomeScreen(),
-          ),
-        ),
-      ),
-    );
+    await tester.pumpWidget(TestApp(usb: usb, home: const HomeScreen()));
     await tester.pump(const Duration(seconds: 1));
   }
 
@@ -128,7 +85,7 @@ void main() {
 
   Future<void> startUsbTransfer(WidgetTester tester) async {
     await pumpHome(tester);
-    await tester.tap(find.text('Transfer'));
+    await tester.tap(find.text('Transfer to badge'));
     await settle(tester);
     await tester.tap(find.byIcon(Icons.usb));
     await settle(tester);

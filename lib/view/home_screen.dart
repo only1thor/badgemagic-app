@@ -1,1308 +1,398 @@
 import 'dart:async';
-import 'dart:io' show Platform;
-import 'dart:math' as math;
 
-import 'package:badgemagic/communication/completed_state.dart';
-import 'package:badgemagic/communication/transfer_cancellation.dart';
-import 'package:badgemagic/communication/ng_command_state.dart';
-import 'package:badgemagic/models/speed.dart';
-import 'package:badgemagic/storage/badge_loader_helper.dart';
-import 'package:badgemagic/others/converters.dart';
-import 'package:badgemagic/others/globals.dart';
-import 'package:badgemagic/others/image_utils.dart';
-import 'package:badgemagic/others/toast_utils.dart';
+import 'package:badgemagic/utils/screen_orientation.dart';
 import 'package:badgemagic/badge_effect/flash_effect.dart';
 import 'package:badgemagic/badge_effect/invert_led_effect.dart';
 import 'package:badgemagic/badge_effect/marquee_effect.dart';
 import 'package:badgemagic/constants.dart';
-import 'package:badgemagic/main.dart';
+import 'package:badgemagic/l10n/l10n_context.dart';
+import 'package:badgemagic/models/hardware_variant.dart';
+import 'package:badgemagic/others/globals.dart';
+import 'package:badgemagic/others/toast_utils.dart';
 import 'package:badgemagic/providers/animation_badge_provider.dart';
-import 'package:badgemagic/providers/badge_message_provider.dart'
-    hide modeValueMap, speedMap;
-import 'package:badgemagic/providers/badge_scan_provider.dart';
+import 'package:badgemagic/providers/badge_message_provider.dart';
+import 'package:badgemagic/providers/editor_session.dart';
+import 'package:badgemagic/providers/firmware_update_ble.dart';
 import 'package:badgemagic/providers/firmware_update_usb.dart';
 import 'package:badgemagic/providers/inline_image_provider.dart';
-import 'package:badgemagic/providers/next_gen_provider.dart';
-import 'package:badgemagic/providers/saved_badge_provider.dart';
-import 'package:badgemagic/providers/speed_dial_provider.dart';
-import 'package:badgemagic/others/localization_service.dart';
-import 'package:badgemagic/theme/app_radius.dart';
-import 'package:badgemagic/view/widgets/badge_clipart_picker.dart';
-import 'package:badgemagic/view/widgets/badge_control_tab_bar.dart';
-import 'package:badgemagic/view/widgets/badge_control_tab_view.dart';
-import 'package:badgemagic/view/widgets/badge_text_input_field.dart';
-import 'package:badgemagic/view/widgets/firmware_update_dialog.dart';
-import 'package:badgemagic/view/widgets/ble_progress_dialog.dart';
-import 'package:badgemagic/view/widgets/ble_progress_dialog_controller.dart';
-import 'package:badgemagic/view/widgets/transfer_dialog.dart';
-import 'package:badgemagic/view/widgets/common_scaffold_widget.dart';
-import 'package:badgemagic/view/widgets/save_badge_dialog.dart';
+import 'package:badgemagic/providers/usb_transfer_provider.dart';
+import 'package:badgemagic/theme/app_colors.dart';
 import 'package:badgemagic/view/widgets/animated_badge.dart';
-import 'package:badgemagic/view/widgets/special_animation_dialog.dart';
+import 'package:badgemagic/view/widgets/animation_grid.dart';
+import 'package:badgemagic/view/widgets/badge_clipart_picker.dart';
+import 'package:badgemagic/view/widgets/badge_text_input_field.dart';
+import 'package:badgemagic/view/widgets/connected_badge_panel.dart';
+import 'package:badgemagic/view/widgets/editor_transfer.dart';
+import 'package:badgemagic/view/widgets/firmware_update_dialog.dart';
+import 'package:badgemagic/view/widgets/motion_options.dart';
+import 'package:badgemagic/view/widgets/saved_badge_strip.dart';
+import 'package:badgemagic/view/widgets/speed_slider.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:get_it/get_it.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:universal_ble/universal_ble.dart';
-import '../providers/firmware_update_ble.dart';
 
-import '../models/hardware_variant.dart';
-import '../providers/usb_transfer_provider.dart';
+/// The badge editor. Everything a badge needs is on this one screen.
+class HomeScreen extends StatefulWidget {
+  /// Whether the saved badges are already listed next to the editor.
+  final bool hasSavedPanel;
+  final VoidCallback? onSeeAllSaved;
 
-class HomeScreen extends StatelessWidget {
-  final String? savedBadgeFilename;
-
-  const HomeScreen({super.key, this.savedBadgeFilename});
+  const HomeScreen({super.key, this.hasSavedPanel = false, this.onSeeAllSaved});
 
   @override
-  Widget build(BuildContext context) {
-    final editor = _BadgeEditor(savedBadgeFilename: savedBadgeFilename);
-    if (savedBadgeFilename == null) return editor;
-
-    // Saved badges have their own draft and preview for the life of this route.
-    return MultiProvider(
-      providers: [
-        ChangeNotifierProvider(
-          create: (_) => InlineImageProvider.forEditor(
-              context.read<InlineImageProvider>()),
-        ),
-        ChangeNotifierProvider(create: (_) => AnimationBadgeProvider()),
-        ChangeNotifierProvider(
-          create: (ctx) =>
-              SpeedDialProvider(ctx.read<AnimationBadgeProvider>()),
-        ),
-      ],
-      child: editor,
-    );
-  }
+  State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _BadgeEditor extends StatefulWidget {
-  final String? savedBadgeFilename;
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  static const double _maxContentWidth = 640;
+  static const double _minFixedPreviewHeight = 460;
+  static const String _hardwareVariantKey = 'firmware_hardware_variant';
 
-  const _BadgeEditor({this.savedBadgeFilename});
-
-  @override
-  State<_BadgeEditor> createState() => _BadgeEditorState();
-}
-
-class _BadgeEditorState extends State<_BadgeEditor>
-    with
-        TickerProviderStateMixin,
-        AutomaticKeepAliveClientMixin,
-        WidgetsBindingObserver {
-  static const double _badgePreviewMaxWidth = 560;
-
-  late final TabController _tabController;
-  late final AnimationBadgeProvider animationProvider;
-  late final SpeedDialProvider speedDialProvider;
-  final BadgeMessageProvider badgeData = BadgeMessageProvider();
-  final ImageUtils imageUtils = ImageUtils();
-  final sharedImages = GetIt.instance<InlineImageProvider>();
-  late final TextEditingController inlineImageController;
-
-  final l10n = GetIt.instance.get<LocalizationService>().l10n;
-
-  final Converters _converters = Converters();
+  final BadgeMessageProvider _badgeData = BadgeMessageProvider();
+  final FirmwareUpdateService _updateService = FirmwareUpdateService();
   final GlobalKey _textFieldKey = GlobalKey();
 
-  bool isDialInteracting = false;
-  String? _selectedGifPath;
-  String previousText = '';
-  String _cachedText = '';
-  String errorVal = "";
-  final FirmwareUpdateService _updateService = FirmwareUpdateService();
+  late final EditorSession _session = context.read<EditorSession>();
+  late final AnimationBadgeProvider _preview =
+      context.read<AnimationBadgeProvider>();
 
-  static const _textKey = 'badge_text';
-  static const _speedKey = 'badge_speed';
-  static const _transitionKey = 'badge_transition';
-  static const _effectsKey = 'badge_effects';
-  bool _hasCheckedThisSession = false;
-
-  Timer? _debounceTimer;
-
-  static const _hardwareVariantKey = 'firmware_hardware_variant';
+  Timer? _directUpdateTimer;
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    inlineImageController = context.read<InlineImageProvider>().getController();
-    inlineImageController.addListener(handleTextChange);
-    _setPortraitOrientation();
-    animationProvider = context.read<AnimationBadgeProvider>();
-    speedDialProvider = context.read<SpeedDialProvider>();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await _startImageCaching();
-      if (!mounted) return;
-      if (widget.savedBadgeFilename != null) {
-        await _loadBadgeDataFromDisk(widget.savedBadgeFilename!);
-        return;
-      }
-      await loadPreferences();
-
-      final usbPrefs = await SharedPreferences.getInstance();
-      if ((usbPrefs.getBool('usb_transfer_enabled') ?? false) && mounted) {
-        await context.read<UsbTransferProvider>().startUsbMonitoring();
-      }
-
-      if (!mounted) return;
-      sharedImages.setContext(context);
-
-      inlineImageController.addListener(_debouncedSavePreferences);
-      animationProvider.addListener(_debouncedSavePreferences);
-      speedDialProvider.addListener(_debouncedSavePreferences);
-    });
-    _tabController = TabController(length: 4, vsync: this);
-
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      _initiateFirmwareCheck();
+    _session.addListener(_updateConnectedBadge);
+    setDefaultOrientations();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _load();
+      _checkForFirmwareUpdate();
     });
   }
 
-  Future<void> _initiateFirmwareCheck() async {
+  Future<void> _load() async {
+    final usb = context.read<UsbTransferProvider>();
+    final images = context.read<InlineImageProvider>();
+    // The message can only be drawn once its cliparts are loaded.
+    if (!images.isCacheInitialized) await images.generateImageCache();
+    if (_session.filename == null && !_session.hasContent) {
+      await _session.restore();
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted && (prefs.getBool('usb_transfer_enabled') ?? false)) {
+      await usb.startUsbMonitoring();
+    }
+  }
+
+  Future<void> _checkForFirmwareUpdate() async {
     final prefs = await SharedPreferences.getInstance();
     final variant =
         HardwareVariantX.fromName(prefs.getString(_hardwareVariantKey));
-    if (variant == null) return;
-    final bool autoCheck = await autocheckFirmwareUpdates();
-    if (!autoCheck) return;
-    final flasher = WchUsbIspFlasher();
-    final updateInfo = await flasher.checkForUpdates(variant);
-    if (updateInfo == null) return;
-    final String? version = updateInfo['version'] as String?;
-    if (version == null) return;
-    final bool shouldSkip =
-        prefs.getBool('skip_firmware_version_$version') ?? false;
+    if (variant == null || !await autocheckFirmwareUpdates()) return;
+    final update = await WchUsbIspFlasher().checkForUpdates(variant);
+    final version = update?['version'] as String?;
+    if (update == null || version == null) return;
+    if (prefs.getBool('skip_firmware_version_$version') ?? false) return;
+    if (!mounted) return;
 
-    if (mounted && !shouldSkip && !_hasCheckedThisSession) {
-      _hasCheckedThisSession = true;
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (BuildContext context) {
-          return FirmwareUpdateDialog(
-            releaseAssets: updateInfo['assets'] ?? [],
-            service: _updateService,
-            version: version,
-            date: updateInfo['date'] as String? ?? '',
-            downloadUrl: updateInfo['downloadUrl'] as String? ?? '',
-          );
-        },
-      );
-    }
-  }
-
-  Future<void> loadPreferences() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final text = prefs.getString(_textKey);
-    final speed = prefs.getInt(_speedKey);
-    final transition = prefs.getInt(_transitionKey);
-    final effects = prefs.getStringList(_effectsKey);
-    if (text != null) {
-      inlineImageController.text = text;
-    }
-    if (speed != null) {
-      speedDialProvider.setDialValue(speed);
-    }
-    if (transition != null) {
-      animationProvider.setAnimationMode(animationMap[transition]);
-    }
-    if (effects != null) {
-      animationProvider.removeEffect(effectMap[0]);
-      animationProvider.removeEffect(effectMap[1]);
-      animationProvider.removeEffect(effectMap[2]);
-      for (final effect in effects) {
-        switch (effect) {
-          case 'invert':
-            animationProvider.addEffect(effectMap[0]);
-            break;
-          case 'flash':
-            animationProvider.addEffect(effectMap[1]);
-            break;
-          case 'marquee':
-            animationProvider.addEffect(effectMap[2]);
-            break;
-        }
-      }
-    }
-    animationProvider.badgeAnimation(
-      inlineImageController.text,
-      _converters,
-      animationProvider.isEffectActive(InvertLEDEffect()),
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => FirmwareUpdateDialog(
+        releaseAssets: update['assets'] ?? [],
+        service: _updateService,
+        version: version,
+        date: update['date'] as String? ?? '',
+        downloadUrl: update['downloadUrl'] as String? ?? '',
+      ),
     );
-  }
-
-  Future<void> savePreferences() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_textKey, inlineImageController.text);
-    await prefs.setInt(
-      _speedKey,
-      speedDialProvider.getOuterValue(),
-    );
-    await prefs.setInt(
-      _transitionKey,
-      animationProvider.getAnimationIndex() ?? 0,
-    );
-    final effects = <String>[];
-    if (animationProvider.isEffectActive(InvertLEDEffect())) {
-      effects.add('invert');
-    }
-    if (animationProvider.isEffectActive(FlashEffect())) {
-      effects.add('flash');
-    }
-    if (animationProvider.isEffectActive(MarqueeEffect())) {
-      effects.add('marquee');
-    }
-    await prefs.setStringList(_effectsKey, effects);
-  }
-
-  Future<void> _loadBadgeDataFromDisk(String badgeFilename) async {
-    try {
-      final (badgeText, badgeData, savedData) =
-          await BadgeLoaderHelper.loadBadgeDataAndText(badgeFilename);
-      if (!mounted) return;
-
-      animationProvider.removeEffect(effectMap[0]);
-      animationProvider.removeEffect(effectMap[1]);
-      animationProvider.removeEffect(effectMap[2]);
-
-      final message = badgeData.messages[0];
-      if (message.flash) {
-        animationProvider.addEffect(effectMap[1]);
-      }
-      if (message.marquee) {
-        animationProvider.addEffect(effectMap[2]);
-      }
-      if (savedData != null &&
-          savedData['messages'] is List &&
-          (savedData['messages'] as List).isNotEmpty &&
-          savedData['messages'][0]['invert'] == true) {
-        animationProvider.addEffect(effectMap[0]);
-      }
-
-      inlineImageController.text = badgeText;
-      int modeValue = BadgeLoaderHelper.parseAnimationMode(message.mode);
-      animationProvider.setAnimationMode(animationMap[modeValue]);
-
-      try {
-        int speedDialValue = Speed.getIntValue(message.speed);
-        speedDialProvider.setDialValue(speedDialValue);
-      } catch (e) {
-        speedDialProvider.setDialValue(1);
-      }
-
-      ToastUtils().showToast(
-          "${l10n.editingBadge}: ${badgeFilename.substring(0, badgeFilename.length - 5)}");
-    } catch (e, st) {
-      debugPrint("Failed to load badge data: $e\n$st");
-      if (!mounted) return;
-      ToastUtils().showToast(l10n.failedToLoadBadgeData);
-    }
-  }
-
-  void _setPortraitOrientation() {
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-    ]);
-  }
-
-  Future<void> _startImageCaching() async {
-    if (!sharedImages.isCacheInitialized) {
-      await sharedImages.generateImageCache();
-      if (mounted) setState(() {});
-    }
   }
 
   @override
   void dispose() {
-    _debounceTimer?.cancel();
+    _directUpdateTimer?.cancel();
+    _session.removeListener(_updateConnectedBadge);
     WidgetsBinding.instance.removeObserver(this);
-    inlineImageController.removeListener(handleTextChange);
-    inlineImageController.removeListener(_debouncedSavePreferences);
-    if (widget.savedBadgeFilename != null) inlineImageController.dispose();
-    animationProvider.removeListener(_debouncedSavePreferences);
-    speedDialProvider.removeListener(_debouncedSavePreferences);
-    _tabController.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    super.didChangeAppLifecycleState(state);
-    if (state == AppLifecycleState.resumed) {
-      if (inlineImageController.text.trim().isEmpty &&
-          _cachedText.trim().isNotEmpty) {
-        inlineImageController.text = _cachedText;
-      }
-      animationProvider.badgeAnimation(
-        inlineImageController.text,
-        _converters,
-        animationProvider.isEffectActive(InvertLEDEffect()),
-      );
-      if (mounted) setState(() {});
-    } else if (state == AppLifecycleState.paused) {
-      _cachedText = inlineImageController.text;
-      animationProvider.stopAnimation();
-    } else if (state == AppLifecycleState.inactive) {
-      animationProvider.stopAnimation();
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _session.refreshPreview();
+        _preview.resumeAnimation();
+      case AppLifecycleState.inactive || AppLifecycleState.paused:
+        _preview.stopAnimation();
+      case AppLifecycleState.detached || AppLifecycleState.hidden:
+        break;
     }
   }
 
-  Future<void> _handleGifSelected(String assetPath) async {
-    if (_selectedGifPath == assetPath && animationProvider.isGifActive) {
-      animationProvider.stopAllAnimations();
-      animationProvider.badgeAnimation(
-        inlineImageController.text,
-        _converters,
-        animationProvider.isEffectActive(InvertLEDEffect()),
+  /// Sends changes straight to a badge that stayed connected.
+  void _updateConnectedBadge() {
+    if (!_preview.isNgConnected || _preview.isStreaming) return;
+    _directUpdateTimer?.cancel();
+    _directUpdateTimer = Timer(const Duration(milliseconds: 500), () {
+      if (_session.draft.isAnimation || _session.draft.text.isEmpty) return;
+      _preview.sendDirectLegacyUpdate(
+        text: _session.draft.text,
+        badgeData: _badgeData,
+        flash: _preview.isEffectActive(FlashEffect()),
+        marquee: _preview.isEffectActive(MarqueeEffect()),
+        invert: _preview.isEffectActive(InvertLEDEffect()),
+        speed: _session.draft.speed,
       );
-      setState(() => _selectedGifPath = null);
+    });
+  }
+
+  Future<void> _newBadge() async {
+    final cleared = await _session.newBadge();
+    if (cleared == null || !mounted) return;
+    final l10n = context.l10n;
+    showUndoSnackBar(context,
+        message: l10n.messageCleared,
+        onUndo: () => _session.restoreNewBadge(cleared));
+  }
+
+  Future<void> _openBadge(String filename) async {
+    final opened = await _session.openBadge(filename);
+    if (!opened && mounted) {
+      ToastUtils().showToast(context.l10n.failedToLoadBadgeData);
+    }
+  }
+
+  Future<void> _save() async {
+    if (_isSaving) return;
+    final l10n = context.l10n;
+    if (!_session.hasContent) {
+      ToastUtils().showToast(l10n.pleaseEnterMessage);
       return;
     }
-    if (inlineImageController.text.trim().isNotEmpty) {
-      final shouldSwitch = await showSpecialAnimationDialog(
-        context,
-        inlineImageController.text.trim(),
-      );
-      if (shouldSwitch != true) return;
-      if (!mounted) return;
-      inlineImageController.clear();
-    }
+    _isSaving = true;
     try {
-      final ByteData bytes = await rootBundle.load(assetPath);
-      final frames = imageUtils.decodeGifFramesToBool(
-        bytes.buffer.asUint8List(),
-      );
-      if (frames.isEmpty) return;
-      animationProvider.playGif(frames);
-      setState(() => _selectedGifPath = assetPath);
-    } catch (e) {
-      debugPrint('Failed to load GIF: $assetPath -> $e');
+      final name = await _session.save(fallbackName: l10n.badge);
+      ToastUtils().showToast(
+          name == null ? l10n.couldNotSaveBadge : l10n.savedAs(name));
+    } finally {
+      _isSaving = false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
-    InlineImageProvider inlineImageProvider =
-        Provider.of<InlineImageProvider>(context);
-
-    return ValueListenableBuilder<Locale?>(
-      valueListenable: appLocale,
-      builder: (context, _, __) {
-        return DefaultTabController(
-          length: 4,
-          child: CommonScaffold(
-            index: 0,
-            title: l10n.appTitle,
-            scaffoldKey: const Key(homeScreenTitleKey),
-            body: SafeArea(
-              child: LayoutBuilder(
-                builder: (context, layoutConstraints) {
-                  final bool isPhone = layoutConstraints.maxWidth < 600;
-                  final bool isHeightConstrained =
-                      layoutConstraints.maxHeight < 650;
-
-                  final badgePreview = Center(
-                    child: ConstrainedBox(
-                      constraints:
-                          const BoxConstraints(maxWidth: _badgePreviewMaxWidth),
-                      child: const AnimationBadge(),
-                    ),
-                  );
-                  final textField = BadgeTextInputField(
-                    key: _textFieldKey,
-                    controller: inlineImageController,
-                    onPrefixTap: () => showBadgeClipartPicker(
-                      context,
-                      anchorKey: _textFieldKey,
-                    ),
-                    onFontChanged: () {
-                      animationProvider.badgeAnimation(
-                        inlineImageController.text,
-                        _converters,
-                        animationProvider.isEffectActive(InvertLEDEffect()),
-                      );
-                    },
-                  );
-                  final tabBar = BadgeControlTabBar(
-                    controller: _tabController,
-                  );
-                  final dialTabView = BadgeControlTabView(
-                    controller: _tabController,
-                    onDialInteracting: (interacting) {
-                      setState(() {
-                        isDialInteracting = interacting;
-                      });
-                    },
-                    onGifSelected: _handleGifSelected,
-                    selectedGifPath: _selectedGifPath,
-                  );
-                  Widget actionButton({
-                    required String label,
-                    required bool primary,
-                    required Future<void> Function() onTap,
-                  }) {
-                    final double height = math.min(50.h, 54.0);
-                    return SizedBox(
-                      height: height,
-                      child: FilledButton.tonal(
-                        onPressed: onTap,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: colorSurfaceMuted,
-                          foregroundColor: colorTextStrong,
-                          elevation: 0,
-                          textStyle: TextStyle(
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.3,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(AppRadius.medium.r),
-                          ),
-                        ),
-                        child: Text(label),
-                      ),
-                    );
-                  }
-
-                  final actionButtons = Consumer<AnimationBadgeProvider>(
-                      builder: (context, animationProvider, _) {
-                    final isSpecial =
-                        animationProvider.isSpecialAnimationSelected() ||
-                            animationProvider.isGifActive;
-                    final device = animationProvider.ngDevice;
-
-                    final scanProvider = context.watch<BadgeScanProvider>();
-                    final isStreamingFeatureEnabled =
-                        scanProvider.isStreamingEnabled;
-
-                    Future<void> sendNgCmd(List<int> cmd, String msg) async {
-                      if (device == null) return;
-                      try {
-                        final state =
-                            NgCommandState(device: device, command: cmd);
-                        final res = await state.process();
-                        if (res != null) debugPrint(msg);
-                      } catch (e) {
-                        ToastUtils().showErrorToast(
-                            e.toString().replaceAll("Exception: ", ""));
-                      }
-                    }
-
-                    if (animationProvider.isNgConnected && device != null) {
-                      return Card(
-                          elevation: 8,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14.r)),
-                          color: Colors.white,
-                          child: Padding(
-                            padding: EdgeInsets.all(12.w),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (isStreamingFeatureEnabled)
-                                  Card(
-                                    color: animationProvider.isStreaming
-                                        ? colorPrimary.withOpacity(0.05)
-                                        : Colors.grey[100],
-                                    elevation: 0,
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(10.r)),
-                                    child: SwitchListTile(
-                                      secondary: Icon(
-                                        animationProvider.isStreaming
-                                            ? Icons.live_tv
-                                            : Icons.tv_off,
-                                        color: animationProvider.isStreaming
-                                            ? colorPrimary
-                                            : mdGrey400,
-                                      ),
-                                      title: Text(
-                                        l10n.liveMirroring,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 13),
-                                      ),
-                                      subtitle: Text(
-                                        l10n.liveMirroringSubtitle,
-                                        style: const TextStyle(fontSize: 10),
-                                      ),
-                                      value: animationProvider.isStreaming,
-                                      activeColor: colorPrimary,
-                                      onChanged: (bool value) async {
-                                        if (value) {
-                                          await animationProvider
-                                              .startLiveStreaming();
-                                        } else {
-                                          await animationProvider
-                                              .stopLiveStreaming();
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                SizedBox(height: 8.h),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceEvenly,
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          IconButton(
-                                            style: IconButton.styleFrom(
-                                              backgroundColor: Colors.red[400],
-                                              foregroundColor: Colors.white,
-                                              padding: EdgeInsets.all(12.w),
-                                              shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          12.r)),
-                                            ),
-                                            onPressed: () async {
-                                              await animationProvider
-                                                  .stopLiveStreaming();
-                                              await sendNgCmd(
-                                                  NgCommand.powerOff(),
-                                                  "Power Off sent");
-                                              animationProvider
-                                                  .setNgConnected(false);
-                                              await UniversalBle.disconnect(
-                                                  device.deviceId);
-                                            },
-                                            icon: const Icon(
-                                                Icons.power_settings_new),
-                                          ),
-                                          SizedBox(height: 4.h),
-                                          Text(
-                                            textAlign: TextAlign.center,
-                                            l10n.powerOff,
-                                            style: TextStyle(
-                                                fontSize: 11.sp,
-                                                fontWeight: FontWeight.w500,
-                                                color: Colors.red[400]),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    SizedBox(width: 8.w),
-                                    Expanded(
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          IconButton(
-                                            style: IconButton.styleFrom(
-                                              backgroundColor: mdGrey400,
-                                              foregroundColor: Colors.black,
-                                              padding: EdgeInsets.all(12.w),
-                                              shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          12.r)),
-                                            ),
-                                            onPressed: () async {
-                                              await animationProvider
-                                                  .stopLiveStreaming();
-                                              animationProvider
-                                                  .setNgConnected(false);
-                                              await UniversalBle.disconnect(
-                                                  device.deviceId);
-                                              ToastUtils()
-                                                  .showToast(l10n.disconnected);
-                                            },
-                                            icon: const Icon(
-                                                Icons.bluetooth_disabled),
-                                          ),
-                                          SizedBox(height: 4.h),
-                                          Text(
-                                            textAlign: TextAlign.center,
-                                            l10n.disconnect,
-                                            style: TextStyle(
-                                                fontSize: 11.sp,
-                                                fontWeight: FontWeight.w500,
-                                                color: Colors.black87),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    SizedBox(width: 8.w),
-                                    Expanded(
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          IconButton(
-                                            style: IconButton.styleFrom(
-                                              foregroundColor:
-                                                  animationProvider.isStreaming
-                                                      ? Colors.red
-                                                      : colorAccent,
-                                              padding: EdgeInsets.all(12.w),
-                                              side: BorderSide(
-                                                color: animationProvider
-                                                        .isStreaming
-                                                    ? Colors.red
-                                                    : colorAccent,
-                                                width: 1.5.w,
-                                              ),
-                                              shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          12.r)),
-                                            ),
-                                            onPressed: () =>
-                                                _showMoreOptionsBottomSheet(
-                                                    context, device, sendNgCmd),
-                                            icon: const Icon(Icons
-                                                .drive_file_rename_outline),
-                                          ),
-                                          SizedBox(height: 4.h),
-                                          Text(
-                                            textAlign: TextAlign.center,
-                                            l10n.renameBadge,
-                                            style: TextStyle(
-                                              fontSize: 11.sp,
-                                              fontWeight: FontWeight.w500,
-                                              color:
-                                                  animationProvider.isStreaming
-                                                      ? Colors.red
-                                                      : colorAccent,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                SizedBox(height: 8.h),
-                                StatefulBuilder(
-                                  builder: (context, setSliderState) {
-                                    return Row(
-                                      children: [
-                                        SizedBox(width: 8.w),
-                                        Icon(Icons.wb_sunny,
-                                            color: colorPrimary, size: 18.sp),
-                                        SizedBox(width: 8.w),
-                                        Expanded(
-                                          child: Slider(
-                                            value: animationProvider
-                                                .ngBrightness
-                                                .toDouble(),
-                                            min: 0,
-                                            max: 3,
-                                            divisions: 3,
-                                            activeColor: colorPrimary,
-                                            onChanged: (double newValue) {
-                                              setSliderState(() {
-                                                animationProvider
-                                                    .setNgBrightness(
-                                                        newValue.toInt());
-                                              });
-                                            },
-                                            onChangeEnd: (double finalValue) =>
-                                                sendNgCmd(
-                                                    NgCommand.setBrightness(
-                                                        finalValue.toInt()),
-                                                    "Brightness updated"),
-                                          ),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
-                          ));
-                    }
-
-                    return Row(
-                      children: [
-                        if (!isSpecial) ...[
-                          Expanded(
-                            child: actionButton(
-                              label: l10n.save,
-                              primary: false,
-                              onTap: _handleSave,
-                            ),
-                          ),
-                          SizedBox(width: 24.w),
-                        ],
-                        Expanded(
-                          child: actionButton(
-                            label: l10n.transferButton,
-                            primary: true,
-                            onTap: () async {
-                              final prefs =
-                                  await SharedPreferences.getInstance();
-                              final isUsbEnabled =
-                                  prefs.getBool('usb_transfer_enabled') ??
-                                      false;
-
-                              if (!context.mounted) return;
-
-                              if (isUsbEnabled) {
-                                _showTransferBottomSheet(context);
-                              } else {
-                                final finalState = await _showBleTransferDialog(
-                                    context, inlineImageProvider);
-                                if (finalState != null &&
-                                    finalState.isSuccess &&
-                                    finalState.isNextGen) {
-                                  animationProvider.setNgConnected(true,
-                                      manager: badgeData.deviceManager,
-                                      device: badgeData
-                                          .deviceManager?.connectedDevice);
-                                }
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    );
-                  });
-
-                  final buttonBar = Padding(
-                    padding: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 12.h),
-                    child: actionButtons,
-                  );
-
-                  if (isPhone && !isHeightConstrained) {
-                    return Column(
-                      children: [
-                        badgePreview,
-                        textField,
-                        tabBar,
-                        Expanded(child: dialTabView),
-                        buttonBar,
-                      ],
-                    );
-                  }
-
-                  return Column(
-                    children: [
-                      Expanded(
-                        child: SingleChildScrollView(
-                          physics: isDialInteracting
-                              ? const NeverScrollableScrollPhysics()
-                              : const AlwaysScrollableScrollPhysics(),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              badgePreview,
-                              textField,
-                              tabBar,
-                              SizedBox(
-                                height: (ScreenUtil().screenHeight * 0.33)
-                                    .clamp(240.0, 380.0),
-                                child: dialTabView,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      buttonBar,
-                    ],
-                  );
-                },
-              ),
-            ),
-          ),
-        );
-      },
+    final session = context.watch<EditorSession>();
+    // In low windows the preview scrolls along to leave room for the settings.
+    final isShort = MediaQuery.sizeOf(context).height < _minFixedPreviewHeight;
+    final header = _BadgeHeader(
+      session: session,
+      onNew: widget.hasSavedPanel ? _newBadge : null,
     );
-  }
-
-  Future<void> _handleSave() async {
-    final l10n = GetIt.instance.get<LocalizationService>().l10n;
-    if (inlineImageController.text.trim().isEmpty) {
-      ToastUtils().showToast(l10n.pleaseEnterMessage);
-      return;
-    }
-
-    if (widget.savedBadgeFilename != null) {
-      SavedBadgeProvider savedBadgeProvider = SavedBadgeProvider();
-      String baseFilename = widget.savedBadgeFilename!;
-      if (baseFilename.endsWith('.json')) {
-        baseFilename = baseFilename.substring(0, baseFilename.length - 5);
-      }
-
-      await savedBadgeProvider.updateBadgeData(
-        baseFilename,
-        inlineImageController.text,
-        animationProvider.isEffectActive(FlashEffect()),
-        animationProvider.isEffectActive(MarqueeEffect()),
-        animationProvider.isEffectActive(InvertLEDEffect()),
-        speedDialProvider.getOuterValue(),
-        animationProvider.getAnimationIndex() ?? 1,
-      );
-
-      ToastUtils().showToast(l10n.badgeUpdatedSuccessfully);
-      if (!mounted) return;
-      Navigator.of(context).pop();
-    } else {
-      showDialog(
-        context: context,
-        builder: (context) {
-          return SaveBadgeDialog(
-            speed: speedDialProvider,
-            animationProvider: animationProvider,
-            textController: inlineImageController,
-            isInverse: animationProvider.isEffectActive(InvertLEDEffect()),
-          );
-        },
-      );
-    }
-  }
-
-  Future<CompletedState?> _showBleTransferDialog(
-      BuildContext context, InlineImageProvider inlineImageProvider) async {
-    return runWithTransferDialog(
-      context,
-      () => animationProvider.handleAnimationTransfer(
-        badgeData: badgeData,
-        inlineImageProvider: inlineImageProvider,
-        speedDialProvider: speedDialProvider,
-        flash: animationProvider.isEffectActive(FlashEffect()),
-        marquee: animationProvider.isEffectActive(MarqueeEffect()),
-        invert: animationProvider.isEffectActive(InvertLEDEffect()),
-        context: context,
-      ),
-    );
-  }
-
-  Future<void> _sendViaUsb(
-      BuildContext context, UsbTransferProvider usbProvider) {
-    return runWithTransferDialog<void>(
-        context, () => _transferViaUsb(usbProvider));
-  }
-
-  Future<void> _transferViaUsb(UsbTransferProvider usbProvider) async {
-    final l10n = GetIt.instance.get<LocalizationService>().l10n;
-    final dialogController = GetIt.instance<BleDialogController>();
-    final cancellation = TransferCancellation.startNew();
-    final int aniIndex = animationProvider.getAnimationIndex() ?? 0;
-
-    void fail(String message) {
-      if (cancellation.isCancelled) return;
-      dialogController.update(BleDialogStatus.error, message);
-    }
-
-    List<int>? generatedData;
-    if (animationProvider.isGifActive || aniIndex >= 9) {
-      generatedData = await animationProvider.generateAnimationUsbPayload(
-        badgeData,
-        speedDialProvider.getOuterValue(),
-      );
-      if (generatedData == null || generatedData.isEmpty) {
-        fail(l10n.couldNotGenerateAnimationData);
-        return;
-      }
-    } else {
-      generatedData = await animationProvider.generateLegacyPayload(
-        text: inlineImageController.text,
-        flash: animationProvider.isEffectActive(FlashEffect()),
-        marquee: animationProvider.isEffectActive(MarqueeEffect()),
-        invert: animationProvider.isEffectActive(InvertLEDEffect()),
-        speed: speedDialProvider.getOuterValue(),
-        badgeData: badgeData,
-      );
-      if (generatedData == null || generatedData.isEmpty) {
-        fail(l10n.pleaseEnterMessage);
-        return;
-      }
-    }
-
-    try {
-      bool connected = false;
-      const int maxAttempts = 40;
-      for (int attempt = 0; attempt < maxAttempts; attempt++) {
-        if (cancellation.isCancelled) return;
-        connected = await usbProvider.connectHid(silent: true);
-        if (connected) break;
-        if (attempt < maxAttempts - 1) {
-          await Future.delayed(const Duration(milliseconds: 300));
-        }
-      }
-
-      if (!connected) {
-        fail(l10n.noUsbBadgeFound);
-        return;
-      }
-
-      final success = await usbProvider.writeBytes(
-        generatedData,
-        silent: true,
-        isCancelled: () => cancellation.isCancelled,
-        onProgress: (progress) => dialogController.update(
-          BleDialogStatus.transferring,
-          l10n.transferring,
-          newProgress: progress,
-        ),
-      );
-      if (cancellation.isCancelled) return;
-      if (success) {
-        dialogController.update(
-            BleDialogStatus.success, l10n.transferSucceeded);
-      } else {
-        fail(l10n.usbTransferFailed);
-      }
-    } catch (e) {
-      debugPrint("Error USB: $e");
-      fail(l10n.usbTransferError);
-    }
-  }
-
-  void _showTransferBottomSheet(BuildContext context) {
-    final inlineImageProvider = context.read<InlineImageProvider>();
-    FocusManager.instance.primaryFocus?.unfocus();
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      isScrollControlled: true,
-      shape: RoundedRectangleBorder(
-        borderRadius:
-            BorderRadius.vertical(top: Radius.circular(AppRadius.large.r)),
-      ),
-      builder: (bottomSheetContext) {
-        return SafeArea(
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: EdgeInsets.only(
-                top: 20.h,
-                bottom:
-                    MediaQuery.of(bottomSheetContext).viewInsets.bottom + 20.h,
-                left: 16.w,
-                right: 16.w,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 40.w,
-                    height: 4.h,
-                    decoration: BoxDecoration(
-                      color: Colors.grey[300],
-                      borderRadius: BorderRadius.circular(AppRadius.small.r),
-                    ),
+    return Scaffold(
+      key: const Key(homeScreenTitleKey),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+            child: Column(
+              children: [
+                if (!isShort) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: header,
                   ),
-                  SizedBox(height: 16.h),
-                  Text(
-                    "Choose Transfer Method",
-                    style: TextStyle(
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
-                    ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4),
+                    child: AnimationBadge(),
                   ),
-                  SizedBox(height: 20.h),
-                  Consumer<UsbTransferProvider>(
-                    builder: (_, usbProvider, child) {
-                      Widget option({
-                        required String label,
-                        required IconData icon,
-                        required Color color,
-                        required Future<void> Function() onTap,
-                      }) {
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            GestureDetector(
-                              onTap: onTap,
-                              child: Container(
-                                width: 56.w,
-                                height: 56.w,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: color.withOpacity(0.1),
-                                  border: Border.all(color: color, width: 2),
-                                ),
-                                child: Icon(icon, size: 24.w, color: color),
-                              ),
-                            ),
-                            SizedBox(height: 6.h),
-                            Text(
-                              label,
-                              style: TextStyle(
-                                fontSize: 12.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.black87,
-                              ),
-                            ),
-                          ],
-                        );
-                      }
-
-                      final bool supportsUsb = Platform.isAndroid ||
-                          Platform.isWindows ||
-                          Platform.isLinux ||
-                          Platform.isMacOS;
-
-                      return Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 24.w,
-                        runSpacing: 16.h,
-                        children: [
-                          option(
-                            label: "Bluetooth",
-                            icon: Icons.bluetooth,
-                            color: colorAccent,
-                            onTap: () async {
-                              Navigator.pop(bottomSheetContext);
-                              _showBleTransferDialog(
-                                  context, inlineImageProvider);
-                            },
-                          ),
-                          if (supportsUsb)
-                            option(
-                              label: "USB HID",
-                              icon: Icons.usb,
-                              color: colorAccent,
-                              onTap: () async {
-                                Navigator.pop(bottomSheetContext);
-                                await _sendViaUsb(this.context, usbProvider);
-                              },
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                  SizedBox(height: 8.h),
                 ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  void _debouncedSavePreferences() {
-    if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
-    _debounceTimer = Timer(const Duration(milliseconds: 500), () {
-      savePreferences();
-    });
-  }
-
-  void _showMoreOptionsBottomSheet(BuildContext context, BleDevice device,
-      Function(List<int>, String) sendCmd) {
-    final animProvider =
-        Provider.of<AnimationBadgeProvider>(context, listen: false);
-    final badgeScanProvider =
-        Provider.of<BadgeScanProvider>(context, listen: false);
-    final TextEditingController nameController =
-        TextEditingController(text: animProvider.ngDeviceName);
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16.r))),
-      builder: (context) {
-        return Padding(
-          padding: EdgeInsets.only(
-              bottom: MediaQuery.of(context).viewInsets.bottom,
-              left: 16.w,
-              right: 16.w,
-              top: 16.h),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l10n.renameBadge,
-                  style:
-                      TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold)),
-              SizedBox(height: 16.h),
-              Text.rich(
-                TextSpan(
-                  text: l10n.currentName,
-                  style: TextStyle(fontSize: 11.sp, color: Colors.black),
-                  children: [
-                    TextSpan(
-                      text: animProvider.ngDeviceName,
-                      style: TextStyle(
-                          fontSize: 11.sp,
-                          color: Colors.red,
-                          fontWeight: FontWeight.bold),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (isShort) ...[header, const AnimationBadge()],
+                        ..._sections(session),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-              SizedBox(height: 16.h),
-              TextField(
-                controller: nameController,
-                maxLength: 20,
-                decoration: InputDecoration(
-                  labelText: l10n.renameBadge,
-                ),
-              ),
-              SizedBox(height: 24.h),
-              Center(
-                child: SizedBox(
-                  width: MediaQuery.of(context).size.width * 0.7,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: colorPrimary,
-                        foregroundColor: Colors.white,
-                        padding: EdgeInsets.symmetric(vertical: 10.h),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8.r))),
-                    onPressed: () async {
-                      final newName = nameController.text.trim();
-                      FocusScope.of(context).unfocus();
-
-                      showDialog(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (BuildContext dialogContext) {
-                          return PopScope(
-                            canPop: false,
-                            child: AlertDialog(
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10.r)),
-                              content: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    padding: EdgeInsets.all(4.w),
-                                    child: SizedBox(
-                                      width: 40.w,
-                                      height: 40.w,
-                                      child: CircularProgressIndicator(
-                                        color: colorPrimary,
-                                        strokeWidth: 3.5.w,
-                                      ),
-                                    ),
-                                  ),
-                                  SizedBox(height: 20.h),
-                                  Text(
-                                    l10n.savingAndRebooting,
-                                    style: TextStyle(
-                                        fontSize: 14.sp,
-                                        fontWeight: FontWeight.w500),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      );
-
-                      try {
-                        if (newName.isNotEmpty &&
-                            newName != animProvider.ngDeviceName) {
-                          await sendCmd(
-                              NgCommand.setBleName(newName), l10n.nameApplied);
-                          animProvider.setNgDeviceName(newName);
-
-                          await sendCmd(NgCommand.saveCfg(), l10n.savedToFlash);
-                          await sendCmd(NgCommand.powerOff(), l10n.turnOff);
-                          await UniversalBle.disconnect(device.deviceId);
-
-                          badgeScanProvider.addBadgeName(newName);
-
-                          animProvider.setNgConnected(false);
-                        }
-                      } catch (e) {
-                        debugPrint("Error during save sequence: $e");
-                      } finally {
-                        if (context.mounted) {
-                          Navigator.of(context, rootNavigator: true).pop();
-                          Navigator.pop(context);
-                        }
-                      }
-                    },
-                    icon: const Icon(Icons.save),
-                    label: Text(l10n.saveFlashAndReboot),
                   ),
                 ),
-              ),
-              SizedBox(height: 24.h),
-            ],
+                _ActionBar(
+                  canSave: !session.draft.isAnimation,
+                  onSave: _save,
+                  onTransfer: () => EditorTransfer(
+                    context: context,
+                    session: _session,
+                    badgeData: _badgeData,
+                  ).start(),
+                ),
+              ],
+            ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
-  void handleTextChange() {
-    if (animationProvider.isStreaming) {
-      animationProvider.badgeAnimation(
-        inlineImageController.text,
-        _converters,
-        animationProvider.isEffectActive(InvertLEDEffect()),
-      );
-      setState(() {});
-      return;
-    }
-
-    if (animationProvider.isNgConnected) {
-      _debounceTimer?.cancel();
-      _debounceTimer = Timer(const Duration(milliseconds: 500), () async {
-        await animationProvider.sendDirectLegacyUpdate(
-          text: inlineImageController.text,
-          badgeData: badgeData,
-          flash: animationProvider.isEffectActive(FlashEffect()),
-          marquee: animationProvider.isEffectActive(MarqueeEffect()),
-          invert: animationProvider.isEffectActive(InvertLEDEffect()),
-          speed: speedDialProvider.getOuterValue(),
-        );
-      });
-    }
-
-    final currentText = inlineImageController.text;
-
-    if (currentText != previousText) {
-      if (currentText.isNotEmpty && _selectedGifPath != null) {
-        _selectedGifPath = null;
-      }
-      if (animationProvider.isSpecialAnimationSelected() &&
-          currentText.isNotEmpty) {
-        animationProvider.resetToTextAnimation();
-      }
-
-      final selection = inlineImageController.selection;
-      if (previousText.length > currentText.length) {
-        final deletionIndex = selection.baseOffset;
-        final regex = RegExp(r'<<\d+>>');
-        final matches = regex.allMatches(previousText);
-
-        bool placeholderDeleted = false;
-        for (final match in matches) {
-          if (deletionIndex > match.start && deletionIndex < match.end) {
-            inlineImageController.text =
-                previousText.replaceRange(match.start, match.end, '');
-            inlineImageController.selection =
-                TextSelection.collapsed(offset: match.start);
-            placeholderDeleted = true;
-            break;
-          }
-        }
-        if (!placeholderDeleted) {
-          previousText = inlineImageController.text;
-        }
-      } else {
-        previousText = currentText;
-      }
-
-      animationProvider.badgeAnimation(
-        inlineImageController.text,
-        _converters,
-        animationProvider.isEffectActive(InvertLEDEffect()),
-      );
-
-      setState(() {});
-    }
+  List<Widget> _sections(EditorSession session) {
+    const gap = SizedBox(height: 16);
+    final l10n = context.l10n;
+    final isConnected =
+        context.select((AnimationBadgeProvider p) => p.isNgConnected);
+    return [
+      if (isConnected) ...[const ConnectedBadgePanel(), gap],
+      if (!widget.hasSavedPanel) ...[
+        SavedBadgeStrip(
+          openFilename: session.filename,
+          onNew: _newBadge,
+          onOpen: _openBadge,
+          onSeeAll: () => widget.onSeeAllSaved?.call(),
+        ),
+        gap,
+      ],
+      SegmentedButton<bool>(
+        showSelectedIcon: false,
+        segments: [
+          ButtonSegment(
+            value: false,
+            icon: const Icon(Icons.text_fields),
+            label: Text(l10n.message),
+          ),
+          ButtonSegment(
+            value: true,
+            icon: const Icon(Icons.movie_outlined),
+            label: Text(l10n.animation),
+          ),
+        ],
+        selected: {session.showsAnimations},
+        onSelectionChanged: (selection) => selection.first
+            ? _session.showAnimations()
+            : _session.showMessage(),
+      ),
+      gap,
+      if (!session.showsAnimations) ...[
+        BadgeTextInputField(
+          key: _textFieldKey,
+          controller: _session.text,
+          hintText:
+              session.isImported ? l10n.importedBadgeHint : l10n.messageHint,
+          onPrefixTap: () => showBadgeClipartPicker(
+            context,
+            anchorKey: _textFieldKey,
+          ),
+          onFontChanged: _session.refreshPreview,
+        ),
+        gap,
+      ],
+      SpeedSlider(speed: session.draft.speed, onChanged: _session.setSpeed),
+      gap,
+      if (session.showsAnimations)
+        AnimationGrid(
+          draft: session.draft,
+          onSelected: _session.selectAnimation,
+        )
+      else ...[
+        MotionOptions(
+          selected: session.draft.mode,
+          onSelected: _session.selectMotion,
+        ),
+        gap,
+        EffectOptions(
+          selected: session.draft.effects,
+          onToggled: _session.toggleEffect,
+        ),
+      ],
+    ];
   }
+}
+
+/// Which badge is open, and whether it has changes that were not saved.
+class _BadgeHeader extends StatelessWidget {
+  final EditorSession session;
+  final VoidCallback? onNew;
+
+  const _BadgeHeader({required this.session, this.onNew});
 
   @override
-  bool get wantKeepAlive => true;
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final colors = context.colors;
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              session.name ?? l10n.newBadge,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            ),
+          ),
+          if (session.hasUnsavedChanges)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 12),
+              child: Text(
+                l10n.unsavedChanges,
+                style: TextStyle(fontSize: 13, color: colors.textMuted),
+              ),
+            ),
+          if (onNew != null)
+            TextButton.icon(
+              onPressed: onNew,
+              icon: const Icon(Icons.add),
+              label: Text(l10n.newBadge),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Save and Transfer, which stay in place while the settings scroll.
+class _ActionBar extends StatelessWidget {
+  final bool canSave;
+  final VoidCallback onSave;
+  final VoidCallback onTransfer;
+
+  const _ActionBar({
+    required this.canSave,
+    required this.onSave,
+    required this.onTransfer,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.colors.border)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Row(
+          children: [
+            if (canSave) ...[
+              Expanded(
+                child:
+                    OutlinedButton(onPressed: onSave, child: Text(l10n.save)),
+              ),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              flex: 2,
+              child: FilledButton.icon(
+                onPressed: onTransfer,
+                icon: const Icon(Icons.send_to_mobile),
+                label: Text(l10n.transferToBadge),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

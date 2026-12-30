@@ -44,10 +44,12 @@ class ClipartImageProcessor {
     return image.sublist(0, _badgeRows);
   }
 
-  static List<List<int>> addClipartSideMargins(List<List<int>> image) {
+  static List<List<int>> addClipartSideMargins(List<List<int>> image,
+      {int columns = 1}) {
     if (image.isEmpty) return image;
+    final margin = List<int>.filled(columns, 0);
     return [
-      for (final row in image) <int>[0, ...row, 0],
+      for (final row in image) <int>[...margin, ...row, ...margin],
     ];
   }
 }

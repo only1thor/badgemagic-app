@@ -1,3 +1,4 @@
+import 'package:badgemagic/theme/app_colors.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
@@ -16,7 +17,7 @@ Future<String?> showPinAuthDialog(BuildContext context) async {
       return AlertDialog(
         title: Row(
           children: [
-            const Icon(Icons.lock_outline, color: Colors.red),
+            Icon(Icons.lock_outline, color: context.colors.accent),
             const SizedBox(width: 8),
             Text(l10n.badgeAuthentication),
           ],
@@ -46,11 +47,12 @@ Future<String?> showPinAuthDialog(BuildContext context) async {
                   }
                   return null;
                 },
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   counterText: '',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                   hintText: '0000',
-                  hintStyle: TextStyle(color: Colors.grey, letterSpacing: 16),
+                  hintStyle: TextStyle(
+                      color: context.colors.textMuted, letterSpacing: 16),
                 ),
               ),
             ],
@@ -58,8 +60,8 @@ Future<String?> showPinAuthDialog(BuildContext context) async {
         ),
         actions: [
           TextButton(
-            child:
-                Text(l10n.cancel, style: const TextStyle(color: Colors.grey)),
+            child: Text(l10n.cancel,
+                style: TextStyle(color: context.colors.textMuted)),
             onPressed: () => Navigator.of(context).pop(null),
           ),
           TextButton(

@@ -89,7 +89,7 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: colorAccent,
+        backgroundColor: colorPrimary,
         foregroundColor: Colors.white,
         title: Text(appLocalizations.cropImage),
         actions: [
@@ -162,7 +162,7 @@ class _ImageCropScreenState extends State<ImageCropScreen> {
                             onSelected: _isCropping
                                 ? null
                                 : (_) => _selectRatio(option.ratio),
-                            selectedColor: colorAccent,
+                            selectedColor: colorPrimary,
                             backgroundColor: Colors.grey.shade800,
                             shape: const StadiumBorder(),
                             side: BorderSide.none,
@@ -217,7 +217,7 @@ class _CornerPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     const double arm = 18;
     final paint = Paint()
-      ..color = colorAccent
+      ..color = colorPrimary
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4
       ..strokeCap = StrokeCap.round;

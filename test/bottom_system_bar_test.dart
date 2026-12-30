@@ -1,19 +1,18 @@
-import 'package:badgemagic/l10n/app_localizations.dart';
+import 'package:badgemagic/models/clipart.dart';
 import 'package:badgemagic/others/localization_service.dart';
-import 'package:badgemagic/providers/animation_badge_provider.dart';
 import 'package:badgemagic/providers/inline_image_provider.dart';
 import 'package:badgemagic/providers/service_locator.dart';
 import 'package:badgemagic/view/about_us_screen.dart';
 import 'package:badgemagic/view/draw_badge_screen.dart';
-import 'package:badgemagic/view/save_badge_screen.dart';
-import 'package:badgemagic/view/saved_clipart_screen.dart';
-import 'package:badgemagic/view/widgets/navigation_drawer.dart';
-import 'package:badgemagic/view/widgets/save_badge_card.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:badgemagic/view/saved_screen.dart';
+import 'package:badgemagic/view/settings_screen.dart';
+import 'package:badgemagic/view/widgets/saved_badge_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'test_app.dart';
 
 const double _systemBarHeight = 48;
 const Size _screenSize = Size(360, 780);
@@ -23,6 +22,7 @@ void main() {
   late InlineImageProvider images;
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     setupLocator();
     await GetIt.instance<LocalizationService>().init(const Locale('en'));
     images = GetIt.instance<InlineImageProvider>();
@@ -36,21 +36,7 @@ void main() {
     tester.view.padding =
         const FakeViewPadding(top: 24 * 3, bottom: _systemBarHeight * 3);
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider<InlineImageProvider>.value(value: images),
-          ChangeNotifierProvider(create: (_) => AnimationBadgeProvider()),
-        ],
-        child: ScreenUtilInit(
-          designSize: const Size(360, 690),
-          builder: (_, __) => MaterialApp(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            home: screen,
-          ),
-        ),
-      ),
-    );
+    await tester.pumpWidget(TestApp(home: screen));
     await tester.pump(const Duration(milliseconds: 300));
   }
 
@@ -72,16 +58,16 @@ void main() {
     images.savedBadgeCache = [
       for (var i = 0; i < 6; i++) MapEntry('badge$i.json', badge()),
     ];
-    await pumpScreen(tester, const SaveBadgeScreen());
-    await tester.longPress(find.byType(SaveBadgeCard).first);
+    await pumpScreen(tester, const SavedScreen());
+    await tester.longPress(find.byType(SavedBadgeCard).first);
     await tester.pump(const Duration(milliseconds: 300));
 
-    final button = find.widgetWithText(TextButton, 'Transfer');
+    final button = find.widgetWithText(FilledButton, 'Transfer (1)');
     expect(tester.getRect(button).bottom, lessThanOrEqualTo(_visibleBottom));
 
     await tester.drag(find.byType(ListView), const Offset(0, -3000));
     await tester.pump(const Duration(seconds: 1));
-    expect(tester.getRect(find.byType(SaveBadgeCard).last).bottom,
+    expect(tester.getRect(find.byType(SavedBadgeCard).last).bottom,
         lessThanOrEqualTo(tester.getRect(button).top));
     await tester.pumpWidget(const SizedBox());
   });
@@ -92,26 +78,22 @@ void main() {
     await tester.tap(find.text('Shapes'));
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(tester.getRect(find.widgetWithText(ElevatedButton, 'Circle')).bottom,
+    expect(tester.getRect(find.widgetWithText(ChoiceChip, 'Circle')).bottom,
         lessThanOrEqualTo(_visibleBottom));
   });
 
   testWidgets('Last saved clipart scrolls above the system navigation bar',
       (tester) async {
     images.clipartsCache = {
-      for (var i = 0; i < 8; i++)
-        'clip$i.json': List.generate(11, (_) => List.filled(11, 1)),
+      for (var i = 0; i < 30; i++)
+        'clip$i.json':
+            Clipart(pixels: List.generate(11, (_) => List.filled(11, 1))),
     };
-    await pumpScreen(tester, const SavedClipartScreen());
-    await tester.drag(find.byType(ListView), const Offset(0, -5000));
+    await pumpScreen(tester, const SavedScreen(showsClipart: true));
+    await tester.drag(find.byType(GridView), const Offset(0, -5000));
     await tester.pump(const Duration(seconds: 1));
 
-    expect(
-        tester
-            .getRect(find
-                .widgetWithIcon(IconButton, Icons.delete_outline_rounded)
-                .last)
-            .bottom,
+    expect(tester.getRect(find.byTooltip('More options').last).bottom,
         lessThanOrEqualTo(_visibleBottom));
   });
 
@@ -126,13 +108,15 @@ void main() {
         lessThanOrEqualTo(_visibleBottom));
   });
 
-  testWidgets('Last drawer entry scrolls above the system navigation bar',
+  testWidgets('Last setting scrolls above the system navigation bar',
       (tester) async {
-    await pumpScreen(tester, const Scaffold(body: BMDrawer(selectedIndex: 0)));
-    await tester.drag(find.byType(ListView), const Offset(0, -3000));
+    await pumpScreen(tester, const SettingsScreen());
+    await tester.settle();
+    await tester.drag(find.byType(ListView), const Offset(0, -5000));
     await tester.pump(const Duration(seconds: 1));
 
-    expect(tester.getRect(find.byType(ListTile).last).bottom,
+    expect(tester.getRect(find.widgetWithText(ListTile, 'About Us')).bottom,
         lessThanOrEqualTo(_visibleBottom));
+    await tester.closeApp();
   });
 }

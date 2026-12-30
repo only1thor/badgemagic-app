@@ -1,3 +1,4 @@
+import 'package:badgemagic/theme/app_colors.dart';
 import 'package:badgemagic/theme/app_radius.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -27,8 +28,6 @@ class BleProgressDialog extends StatelessWidget {
     return PopScope(
         canPop: false,
         child: AlertDialog(
-            backgroundColor: colorSurface,
-            surfaceTintColor: colorTransparent,
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppRadius.large.r)),
             contentPadding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 8.h),
@@ -40,7 +39,7 @@ class BleProgressDialog extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SizedBox(height: 12.h),
-                  _buildIconOrAnimation(),
+                  _buildIconOrAnimation(context),
                   SizedBox(height: 16.h),
                   Text(
                     message,
@@ -48,7 +47,7 @@ class BleProgressDialog extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13.sp,
                       fontWeight: FontWeight.w600,
-                      color: colorTextStrong,
+                      color: context.colors.onSurface,
                     ),
                   ),
                   if (status == BleDialogStatus.transferring) ...[
@@ -57,8 +56,8 @@ class BleProgressDialog extends StatelessWidget {
                       borderRadius: BorderRadius.circular(AppRadius.small.r),
                       child: LinearProgressIndicator(
                         value: progress,
-                        backgroundColor: colorSurfaceMuted,
-                        color: indicatorColor,
+                        backgroundColor: context.colors.muted,
+                        color: colorPrimary,
                         minHeight: 6.h,
                       ),
                     ),
@@ -71,7 +70,7 @@ class BleProgressDialog extends StatelessWidget {
               if (isFinished)
                 TextButton(
                   style: TextButton.styleFrom(
-                    foregroundColor: colorOnSurface,
+                    foregroundColor: context.colors.onSurface,
                     textStyle:
                         TextStyle(fontSize: 14.sp, fontWeight: FontWeight.bold),
                   ),
@@ -83,7 +82,7 @@ class BleProgressDialog extends StatelessWidget {
               if (!isFinished)
                 TextButton(
                   style: TextButton.styleFrom(
-                    foregroundColor: colorOnSurface,
+                    foregroundColor: context.colors.onSurface,
                     textStyle:
                         TextStyle(fontSize: 14.sp, fontWeight: FontWeight.bold),
                   ),
@@ -97,24 +96,25 @@ class BleProgressDialog extends StatelessWidget {
             ]));
   }
 
-  Widget _buildIconOrAnimation() {
+  Widget _buildIconOrAnimation(BuildContext context) {
     switch (status) {
       case BleDialogStatus.searching:
-        return const _TweakedPulseAnimation(
-          child: Icon(Icons.bluetooth_searching, size: 44, color: colorPrimary),
+        return _TweakedPulseAnimation(
+          child: Icon(Icons.bluetooth_searching,
+              size: 44, color: context.colors.accent),
         );
       case BleDialogStatus.connecting:
-        return const Icon(Icons.bluetooth_connected,
-            size: 44, color: colorPrimary);
+        return Icon(Icons.bluetooth_connected,
+            size: 44, color: context.colors.accent);
       case BleDialogStatus.transferring:
-        return const Icon(Icons.swap_vertical_circle_outlined,
-            size: 44, color: colorPrimary);
+        return Icon(Icons.swap_vertical_circle_outlined,
+            size: 44, color: context.colors.accent);
       case BleDialogStatus.success:
-        return const Icon(Icons.check_circle_outline,
-            size: 44, color: colorPrimary);
+        return Icon(Icons.check_circle_outline,
+            size: 44, color: context.colors.accent);
       case BleDialogStatus.error:
-        return const Icon(Icons.error_outline_rounded,
-            size: 44, color: colorError);
+        return Icon(Icons.error_outline_rounded,
+            size: 44, color: context.colors.accent);
     }
   }
 }

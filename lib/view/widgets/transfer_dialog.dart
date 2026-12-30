@@ -1,3 +1,4 @@
+import 'package:badgemagic/theme/app_colors.dart';
 import 'package:badgemagic/communication/connect_state.dart';
 import 'package:badgemagic/constants.dart';
 import 'package:badgemagic/others/app_logger.dart';
@@ -87,8 +88,6 @@ class _TransferDialogState extends State<_TransferDialog> {
           final failed = controller.status.value == BleDialogStatus.error;
           final labels = MaterialLocalizations.of(context);
           return AlertDialog(
-            backgroundColor: colorSurface,
-            surfaceTintColor: colorTransparent,
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppRadius.large.r)),
             contentPadding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 8.h),
@@ -99,8 +98,8 @@ class _TransferDialogState extends State<_TransferDialog> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (failed) ...[
-                    const Icon(Icons.error_outline_rounded,
-                        size: 36, color: colorError),
+                    Icon(Icons.error_outline_rounded,
+                        size: 36, color: context.colors.accent),
                     SizedBox(height: 12.h),
                   ],
                   Text(
@@ -109,7 +108,7 @@ class _TransferDialogState extends State<_TransferDialog> {
                     style: TextStyle(
                       fontSize: 14.sp,
                       fontWeight: FontWeight.w600,
-                      color: colorTextStrong,
+                      color: context.colors.onSurface,
                     ),
                   ),
                   if (!failed) ...[
@@ -121,8 +120,8 @@ class _TransferDialogState extends State<_TransferDialog> {
                                 BleDialogStatus.transferring
                             ? controller.progress.value
                             : null,
-                        backgroundColor: colorSurfaceMuted,
-                        color: indicatorColor,
+                        backgroundColor: context.colors.muted,
+                        color: colorPrimary,
                         minHeight: 6.h,
                       ),
                     ),
@@ -134,7 +133,7 @@ class _TransferDialogState extends State<_TransferDialog> {
             actions: [
               TextButton(
                 style: TextButton.styleFrom(
-                  foregroundColor: colorOnSurface,
+                  foregroundColor: context.colors.onSurface,
                   textStyle:
                       TextStyle(fontSize: 14.sp, fontWeight: FontWeight.bold),
                 ),

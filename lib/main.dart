@@ -1,26 +1,25 @@
 import 'dart:math' as math;
 
-import 'package:badgemagic/constants.dart';
+import 'package:badgemagic/utils/screen_orientation.dart';
 import 'package:badgemagic/providers/animation_badge_provider.dart';
 import 'package:badgemagic/providers/font_provider.dart';
 import 'package:badgemagic/providers/badge_scan_provider.dart';
 import 'package:badgemagic/providers/service_locator.dart';
 import 'package:badgemagic/providers/inline_image_provider.dart';
+import 'package:badgemagic/providers/editor_session.dart';
 import 'package:badgemagic/providers/speed_dial_provider.dart';
+import 'package:badgemagic/providers/theme_provider.dart';
 import 'package:badgemagic/providers/usb_transfer_provider.dart';
-import 'package:badgemagic/theme/app_radius.dart';
+import 'package:badgemagic/theme/app_theme.dart';
 import 'package:badgemagic/view/about_us_screen.dart';
 import 'package:badgemagic/view/draw_badge_screen.dart';
-import 'package:badgemagic/view/home_screen.dart';
-import 'package:badgemagic/view/save_badge_screen.dart';
-import 'package:badgemagic/view/saved_clipart_screen.dart';
+import 'package:badgemagic/view/app_shell.dart';
 import 'package:badgemagic/view/settings_screen.dart';
 import 'package:badgemagic/view/widgets/ble_progress_dialog_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_localizations/flutter_localizations.dart'
     as flutter_localizations;
 import 'l10n/app_localizations.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 import 'package:badgemagic/others/globals.dart' as globals;
@@ -42,13 +41,13 @@ Future<void> main() async {
     });
   }
 
-  SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
+  setDefaultOrientations();
+
+  final themeProvider = await ThemeProvider.load();
 
   runApp(MultiProvider(
     providers: [
+      ChangeNotifierProvider.value(value: themeProvider),
       ChangeNotifierProvider<InlineImageProvider>(
           create: (context) => getIt<InlineImageProvider>()),
       ChangeNotifierProvider<FontProvider>(
@@ -61,6 +60,13 @@ Future<void> main() async {
       ),
       ChangeNotifierProvider<SpeedDialProvider>(
         create: (ctx) => SpeedDialProvider(ctx.read<AnimationBadgeProvider>()),
+      ),
+      ChangeNotifierProvider<EditorSession>(
+        create: (ctx) => EditorSession(
+          images: ctx.read<InlineImageProvider>(),
+          preview: ctx.read<AnimationBadgeProvider>(),
+          speedProvider: ctx.read<SpeedDialProvider>(),
+        ),
       ),
       ChangeNotifierProvider(create: (_) => UsbTransferProvider()),
     ],
@@ -113,32 +119,9 @@ class MyApp extends StatelessWidget {
             return MaterialApp(
               scaffoldMessengerKey: globals.scaffoldMessengerKey,
               debugShowCheckedModeBanner: false,
-              theme: ThemeData(
-                colorSchemeSeed: colorSurface,
-                useMaterial3: true,
-                dialogTheme: DialogThemeData(
-                  backgroundColor: colorSurface,
-                  surfaceTintColor: colorTransparent,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.large),
-                  ),
-                  actionsPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  titleTextStyle: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                    color: colorOnSurface,
-                  ),
-                ),
-                textButtonTheme: TextButtonThemeData(
-                  style: TextButton.styleFrom(
-                    foregroundColor: colorError,
-                    textStyle: const TextStyle(fontWeight: FontWeight.bold),
-                    padding: const EdgeInsets.all(15),
-                  ),
-                ),
-              ),
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
+              themeMode: context.watch<ThemeProvider>().mode,
               locale: locale ?? const Locale('en'),
               localizationsDelegates: <LocalizationsDelegate<dynamic>>[
                 AppLocalizations.delegate,
@@ -154,10 +137,8 @@ class MyApp extends StatelessWidget {
               ],
               initialRoute: '/',
               routes: {
-                '/': (context) => const HomeScreen(),
+                '/': (context) => const AppShell(),
                 '/drawBadge': (context) => const DrawBadge(),
-                '/savedBadge': (context) => const SaveBadgeScreen(),
-                '/savedClipart': (context) => const SavedClipartScreen(),
                 '/aboutUs': (context) => const AboutUsScreen(),
                 '/settings': (context) => const SettingsScreen(),
               },

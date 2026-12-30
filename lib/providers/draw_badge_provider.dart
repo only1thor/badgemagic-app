@@ -101,6 +101,31 @@ class DrawBadgeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Starts from an existing drawing, placed in the middle. This can't be
+  /// undone, because it is not a change.
+  void load(List<List<int>> pixels) {
+    if (pixels.isEmpty) return;
+    final left = ((cols - pixels.first.length) ~/ 2).clamp(0, cols);
+    final top = ((rows - pixels.length) ~/ 2).clamp(0, rows);
+    for (var i = 0; i < pixels.length && top + i < rows; i++) {
+      for (var j = 0; j < pixels[i].length && left + j < cols; j++) {
+        _drawViewGrid[top + i][left + j] = pixels[i][j] == 1;
+      }
+    }
+    notifyListeners();
+  }
+
+  /// The first and last column of the drawing with [padding] around it, or
+  /// null if nothing is drawn. They can be outside the grid.
+  (int, int)? usedColumns(int padding) {
+    final grid = getDrawViewGrid();
+    final used = [
+      for (var col = 0; col < cols; col++)
+        if (grid.any((row) => row[col])) col
+    ];
+    return used.isEmpty ? null : (used.first - padding, used.last + padding);
+  }
+
   GridPosition getGridPosition(Offset position, double cellSize) {
     final row = (position.dy / cellSize).floor();
     final col = (position.dx / cellSize).floor();

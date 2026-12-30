@@ -1,9 +1,9 @@
+import 'package:badgemagic/theme/app_colors.dart';
 import 'package:badgemagic/constants.dart';
-import 'package:badgemagic/providers/inline_image_provider.dart';
+import 'package:badgemagic/providers/editor_session.dart';
 import 'package:badgemagic/theme/app_radius.dart';
 import 'package:badgemagic/view/widgets/vector_view.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 
 /// Opens the clipart picker as a panel that slides up from the bottom.
@@ -23,18 +23,17 @@ Future<void> showBadgeClipartPicker(
   final double height = (screenHeight - anchorBottom)
       .clamp(screenHeight * 0.4, screenHeight * 0.7);
 
-  // The modal opens above the editor's provider scope.
-  final editor = context.read<InlineImageProvider>();
+  final editor = context.read<EditorSession>();
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: colorSurfaceMuted,
+    backgroundColor: context.colors.ground,
     barrierColor: colorTransparent,
     elevation: 16,
     isScrollControlled: true,
     clipBehavior: Clip.antiAlias,
     shape: RoundedRectangleBorder(
       borderRadius:
-          BorderRadius.vertical(top: Radius.circular(AppRadius.large.r)),
+          BorderRadius.vertical(top: Radius.circular(AppRadius.large)),
     ),
     builder: (_) => SizedBox(
       height: height,
@@ -44,7 +43,7 @@ Future<void> showBadgeClipartPicker(
 }
 
 class BadgeClipartPicker extends StatefulWidget {
-  final InlineImageProvider editor;
+  final EditorSession editor;
 
   const BadgeClipartPicker({super.key, required this.editor});
 
@@ -69,11 +68,11 @@ class _BadgeClipartPickerState extends State<BadgeClipartPicker> {
           alignment: Alignment.center,
           children: [
             Container(
-              width: 40.w,
-              height: 4.h,
+              width: 40,
+              height: 4,
               decoration: BoxDecoration(
-                color: mdGrey400,
-                borderRadius: BorderRadius.circular(AppRadius.small.r),
+                color: context.colors.border,
+                borderRadius: BorderRadius.circular(AppRadius.small),
               ),
             ),
             Align(
@@ -88,7 +87,7 @@ class _BadgeClipartPickerState extends State<BadgeClipartPicker> {
         ),
         Expanded(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(15.w, 0, 15.w, 10.h),
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Scrollbar(
               controller: _controller,
               thumbVisibility: true,

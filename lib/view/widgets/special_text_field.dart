@@ -34,6 +34,7 @@ class InlineImage extends SpecialText {
             actualText: key,
             start: start!,
             fit: BoxFit.contain,
+            color: textStyle?.color,
           );
         } else {
           throw Exception("Image not found in cache.");

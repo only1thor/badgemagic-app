@@ -1,18 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:badgemagic/models/clipart.dart';
 import 'package:badgemagic/models/data.dart';
 import 'package:badgemagic/storage/badge_text_storage.dart';
+import 'package:badgemagic/storage/clipart_id_storage.dart';
 import 'package:badgemagic/others/byte_array_utils.dart';
-import 'package:badgemagic/others/clipart_image_processor.dart';
 import 'package:badgemagic/others/file_storage.dart';
 import 'package:badgemagic/others/image_utils.dart';
 import 'package:badgemagic/others/toast_utils.dart';
 import 'package:badgemagic/providers/inline_image_provider.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -22,22 +21,6 @@ class FileHelper {
       GetIt.instance<InlineImageProvider>();
   ImageUtils imageUtils = ImageUtils();
 
-  void addToCache(Uint8List imageData, String filename) {
-    int key;
-    if (imageCacheProvider.availableKeys.isNotEmpty) {
-      key = imageCacheProvider.availableKeys.first;
-      imageCacheProvider.availableKeys.remove(key);
-    } else {
-      key = imageCacheProvider.imageCache.length;
-      while (imageCacheProvider.imageCache.containsKey(key)) {
-        key++;
-      }
-    }
-
-    imageCacheProvider.imageCache[[filename, key]] = imageData;
-    imageCacheProvider.notify();
-  }
-
   Future<void> generateClipartCache() async {
     imageCacheProvider.clipartsCache.clear();
     final directory = await getApplicationDocumentsDirectory();
@@ -46,67 +29,45 @@ class FileHelper {
       if (file is! File || !file.path.endsWith('.json')) continue;
       try {
         final data = jsonDecode(await file.readAsString());
-        if (data is! List || data.isEmpty) continue;
-
-        final rows = data.map((row) => List<int>.from(row as List)).toList();
-        final width = rows.first.length;
-        if (width == 0 ||
-            rows.any((row) =>
-                row.length != width ||
-                row.any((pixel) => pixel != 0 && pixel != 1))) {
-          continue;
-        }
-        imageCacheProvider.clipartsCache[file.uri.pathSegments.last] = rows;
+        if (data is Map && !data.containsKey('pixels')) continue;
+        final clipart = Clipart.fromJson(data);
+        if (clipart.isEmpty) continue;
+        imageCacheProvider.clipartsCache[file.uri.pathSegments.last] = clipart;
       } catch (e) {
         logger.i('Error loading clipart ${file.path}: $e');
       }
     }
   }
 
-  void removeFromCache(int key) {
-    if (imageCacheProvider.imageCache.containsKey(key)) {
-      imageCacheProvider.imageCache.remove(key);
-      imageCacheProvider.availableKeys.add(key);
-    }
-  }
-
-  Future<void> _addImageDataToCache(
-      List<List<dynamic>> imageData, String filename) async {
-    List<List<int>> intImageData =
-        imageData.map((list) => list.cast<int>()).toList();
-    Uint8List imageBytes =
-        await imageUtils.convert2DListToUint8List(intImageData);
-    addToCache(imageBytes, filename);
-  }
-
-  Future<bool> updateClipart(String filename, List<List<int>> image) async {
-    final List<List<int>> trimmed =
-        ClipartImageProcessor.trimEmptyPadding(image);
-    if (trimmed.isEmpty) {
-      logger.i('Skipping save: clipart is empty after trimming');
-      return false;
-    }
-
-    logger.d('Updating clipart: $filename');
-    String jsonData = jsonEncode(trimmed);
-
-    final directory = await getApplicationDocumentsDirectory();
-    final filePath = '${directory.path}/$filename';
-
-    logger.d('File path: $filePath');
-
-    final file = File(filePath);
-
-    if (await file.exists()) {
-      logger.d('File found: $filename');
-      await file.writeAsString(jsonData);
-      logger.d('File content updated: $filename');
+  /// Puts the thumbnail of [clipart] into the cache. An existing entry keeps
+  /// its key, because the placeholders in messages refer to it.
+  Future<void> _addClipartToCache(String filename, Clipart clipart) async {
+    imageCacheProvider.clipartsCache[filename] = clipart;
+    final thumbnail = await imageUtils.convert2DListToUint8List(clipart.matrix);
+    final key = imageCacheProvider.clipartKey(filename);
+    if (key == null) {
+      final id = await ClipartIdStorage.idFor(filename,
+          firstId: imageCacheProvider.vectors.length);
+      imageCacheProvider.imageCache[[filename, id]] = thumbnail;
     } else {
-      await file.create(recursive: true);
-      await file.writeAsString(jsonData);
-      logger.d('New file created and content written: $filename');
+      imageCacheProvider.imageCache[key] = thumbnail;
     }
-    return true;
+    imageCacheProvider.notify();
+  }
+
+  /// Writes [clipart] to [filename] and refreshes the caches.
+  Future<void> writeClipart(String filename, Clipart clipart) async {
+    await FileStorage.write(filename, jsonEncode(clipart));
+    await _addClipartToCache(filename, clipart);
+  }
+
+  /// Saves a new clipart and returns the name of its file.
+  Future<String> saveClipart(Clipart clipart, String customName) async {
+    final safeName = customName.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final filename = 'data_${safeName}_$timestamp.json';
+    await writeClipart(filename, clipart);
+    return filename;
   }
 
   Future<void> loadImageCacheFromFiles() async {
@@ -122,44 +83,12 @@ class FileHelper {
       return 0;
     });
 
+    await ClipartIdStorage.keepOnly(imageCacheProvider.clipartsCache.keys);
     for (final file in files.whereType<File>()) {
       final name = file.uri.pathSegments.last;
-      final image = imageCacheProvider.clipartsCache[name];
-      if (image != null) await _addImageDataToCache(image, name);
+      final clipart = imageCacheProvider.clipartsCache[name];
+      if (clipart != null) await _addClipartToCache(name, clipart);
     }
-  }
-
-  Future<bool> saveImage(List<List<bool>> imageData) async {
-    List<List<int>> image = List.generate(
-        imageData.length, (i) => List<int>.filled(imageData[i].length, 0));
-
-    for (int i = 0; i < imageData.length; i++) {
-      for (int j = 0; j < imageData[i].length; j++) {
-        image[i][j] = imageData[i][j] ? 1 : 0;
-      }
-    }
-
-    final List<List<int>> trimmed =
-        ClipartImageProcessor.trimEmptyPadding(image);
-    if (trimmed.isEmpty) {
-      logger.i('Skipping save: clipart is empty');
-      return false;
-    }
-
-    String filename = FileStorage.generateUniqueFilename();
-
-    logger.d('Saving image to file: $filename');
-
-    String jsonData = jsonEncode(trimmed);
-
-    logger.d('JSON data: $jsonData');
-
-    await FileStorage.write(filename, jsonData);
-
-    logger.d('Image saved to file: $filename');
-
-    await _addImageDataToCache(trimmed, filename);
-    return true;
   }
 
   Future<dynamic> readFromFile(String filename) async {
@@ -176,44 +105,6 @@ class FileHelper {
     } catch (e) {
       logger.i('Error reading from file: $e');
       return null;
-    }
-  }
-
-  Future<void> updateBadgeText(String filename, List<String> newText) async {
-    try {
-      final directory = await getApplicationDocumentsDirectory();
-      final filePath = '${directory.path}/$filename';
-
-      File file = File(filePath);
-      if (await file.exists()) {
-        String jsonString = await file.readAsString();
-
-        Map<String, dynamic> jsonData = jsonDecode(jsonString);
-
-        if (jsonData.containsKey('messages') && jsonData['messages'] is List) {
-          List<dynamic> messages = jsonData['messages'];
-
-          if (messages.isNotEmpty && messages[0] is Map<String, dynamic>) {
-            Map<String, dynamic> message = messages[0];
-
-            message['text'] = newText;
-
-            String updatedJsonString = jsonEncode(jsonData);
-
-            await file.writeAsString(updatedJsonString, mode: FileMode.write);
-            logger.i('Text field updated in $filePath');
-            await getBadgeDataFiles();
-          } else {
-            logger.i('No message found to update.');
-          }
-        } else {
-          logger.i('Invalid JSON structure: No messages found.');
-        }
-      } else {
-        logger.i('File not found: $filePath');
-      }
-    } catch (e) {
-      logger.i('Error updating text: $e');
     }
   }
 
@@ -255,7 +146,7 @@ class FileHelper {
       cache[existingIndex] = MapEntry(cacheKey, jsonData);
     } else {
       logger.i('Adding new badge to cache: $cacheKey');
-      cache.add(MapEntry(cacheKey, jsonData));
+      cache.insert(0, MapEntry(cacheKey, jsonData));
     }
   }
 
@@ -266,11 +157,13 @@ class FileHelper {
   static Future<List<MapEntry<String, Map<String, dynamic>>>>
       readBadgeFiles() async {
     final directory = await getApplicationDocumentsDirectory();
-    final List<FileSystemEntity> files = directory.listSync();
+    final files = directory.listSync().whereType<File>().toList();
+    final changed = {for (final file in files) file: file.lastModifiedSync()};
+    files.sort((a, b) => changed[b]!.compareTo(changed[a]!));
     final badgeDataList = <MapEntry<String, Map<String, dynamic>>>[];
 
     for (final file in files) {
-      if (file is! File || !file.path.endsWith('.json')) continue;
+      if (!file.path.endsWith('.json')) continue;
       try {
         final data = jsonDecode(await file.readAsString());
         if (data is! Map<String, dynamic>) continue;
@@ -341,6 +234,79 @@ class FileHelper {
     }
   }
 
+  /// Deletes a file and returns what is needed to bring it back, or null if
+  /// there was nothing to delete.
+  Future<DeletedFile?> deleteWithUndo(String filename) async {
+    final file = File(await FileStorage.filePath(filename));
+    if (!await file.exists()) return null;
+    final deleted = DeletedFile(
+      filename: filename,
+      content: await file.readAsString(),
+      originalText: await BadgeTextStorage.getOriginalText(filename),
+    );
+    await file.delete();
+    await BadgeTextStorage.deleteOriginalText(filename);
+    imageCacheProvider.savedBadgeCache
+        .removeWhere((entry) => entry.key == filename);
+    imageCacheProvider.removeFromCache(filename);
+    return deleted;
+  }
+
+  Future<void> restore(DeletedFile deleted) async {
+    // The name may have been taken since, for example by saving again.
+    var filename = deleted.filename;
+    if (await File(await FileStorage.filePath(filename)).exists()) {
+      filename = '${await uniqueBadgeName(badgeName(filename))}.json';
+    }
+    await FileStorage.write(filename, deleted.content);
+    if (deleted.originalText.isNotEmpty) {
+      await BadgeTextStorage.saveOriginalText(filename, deleted.originalText);
+    }
+    await reload(filename);
+  }
+
+  /// Copies a saved badge and returns the file name of the copy.
+  Future<String> duplicateBadge(String filename) async {
+    final source = File(await FileStorage.filePath(filename));
+    final copy = '${await uniqueBadgeName(badgeName(filename))}.json';
+    await FileStorage.write(copy, await source.readAsString());
+    final text = await BadgeTextStorage.getOriginalText(filename);
+    if (text.isNotEmpty) await BadgeTextStorage.saveOriginalText(copy, text);
+    await reload(copy);
+    return copy;
+  }
+
+  /// Reads one badge or clipart file into the caches.
+  Future<void> reload(String filename) async {
+    final data = await readFromFile(filename);
+    if (data is Map<String, dynamic> && !data.containsKey('pixels')) {
+      _updateSavedBadgeCache(badgeName(filename), normalizeBadge(data));
+      imageCacheProvider.notify();
+    } else {
+      await _addClipartToCache(filename, Clipart.fromJson(data));
+    }
+  }
+
+  /// The name shown for a badge that is stored as [filename].
+  static String badgeName(String filename) => filename.endsWith('.json')
+      ? filename.substring(0, filename.length - 5)
+      : filename;
+
+  /// Returns [name], with a number added if a file already uses it. Some file
+  /// systems ignore case, so names that only differ in case count as equal.
+  Future<String> uniqueBadgeName(String name) async {
+    final directory = await getApplicationDocumentsDirectory();
+    final taken = {
+      for (final file in directory.listSync())
+        file.uri.pathSegments.lastWhere((part) => part.isNotEmpty).toLowerCase()
+    };
+    var candidate = name;
+    for (var n = 2; taken.contains('$candidate.json'.toLowerCase()); n++) {
+      candidate = '$name $n';
+    }
+    return candidate;
+  }
+
   Future<bool> renameBadge(String oldFilename, String newName) async {
     try {
       final directory = await getApplicationDocumentsDirectory();
@@ -376,29 +342,6 @@ class FileHelper {
       logger.e('Error renaming badge: $e');
       return false;
     }
-  }
-
-  Future<void> saveImageWithName(
-      List<List<bool>> imageData, String customName) async {
-    List<List<int>> image = List.generate(
-        imageData.length, (i) => List<int>.filled(imageData[i].length, 0));
-
-    for (int i = 0; i < imageData.length; i++) {
-      for (int j = 0; j < imageData[i].length; j++) {
-        image[i][j] = imageData[i][j] ? 1 : 0;
-      }
-    }
-
-    String safeName = customName.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
-    String timestamp = DateTime.now().millisecondsSinceEpoch.toString();
-
-    String filename = 'data_${safeName}_$timestamp.json';
-
-    logger.d('Saving named clipart to file: $filename');
-
-    String jsonData = jsonEncode(image);
-    await FileStorage.write(filename, jsonData);
-    await _addImageDataToCache(image, filename);
   }
 
   Future<bool> importBadgeFromJson(Map<String, dynamic> json) async {
@@ -522,29 +465,13 @@ class FileHelper {
         safeName = 'Imported_Clipart';
       }
 
-      String timestamp = DateTime.now().millisecondsSinceEpoch.toString();
-      String newFilename = 'data_${safeName}_$timestamp.json';
+      final clipart = Clipart.fromJson(jsonDecode(await file.readAsString()));
+      if (clipart.isEmpty) throw const FormatException('Empty clipart');
 
-      String content = await file.readAsString();
-      final List<dynamic> decodedData = jsonDecode(content);
-
-      if (decodedData.isNotEmpty && decodedData[0] is List) {
-        await FileStorage.write(newFilename, content);
-
-        final List<List<dynamic>> imageData = decodedData.cast<List<dynamic>>();
-        List<List<int>> intImageData =
-            imageData.map((list) => list.cast<int>()).toList();
-
-        await _addImageDataToCache(imageData, newFilename);
-        imageCacheProvider.clipartsCache[newFilename] = intImageData;
-
-        logger.d('Clipart imported successfully: $newFilename');
-        ToastUtils().showToast('Clipart imported successfully!');
-        return true;
-      } else {
-        throw Exception(
-            'Invalid Clipart Format: File does not contain badge data.');
-      }
+      final newFilename = await saveClipart(clipart, safeName);
+      logger.d('Clipart imported successfully: $newFilename');
+      ToastUtils().showToast('Clipart imported successfully!');
+      return true;
     } catch (e) {
       logger.i('Error importing clipart: $e');
 
@@ -597,4 +524,17 @@ class FileHelper {
       logger.i('Error exporting clipart: $e');
     }
   }
+}
+
+/// A deleted badge or clipart, kept until it can no longer be restored.
+class DeletedFile {
+  final String filename;
+  final String content;
+  final String originalText;
+
+  const DeletedFile({
+    required this.filename,
+    required this.content,
+    required this.originalText,
+  });
 }

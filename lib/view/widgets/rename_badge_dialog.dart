@@ -1,222 +1,90 @@
-import 'dart:io';
-
+import 'package:badgemagic/l10n/l10n_context.dart';
 import 'package:badgemagic/others/file_helper.dart';
-import 'package:badgemagic/constants.dart';
-import 'package:badgemagic/others/localization_service.dart';
-import 'package:badgemagic/theme/app_radius.dart';
+import 'package:badgemagic/others/toast_utils.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:get_it/get_it.dart';
-import 'package:path_provider/path_provider.dart';
 
+/// Asks for a new name for a saved badge and renames it. Closes with the new
+/// file name, or with nothing if the badge kept its name.
 class RenameBadgeDialog extends StatefulWidget {
-  final String currentFilename;
-  final MapEntry<String, Map<String, dynamic>> badgeData;
-  final Future<void> Function(MapEntry<String, Map<String, dynamic>>)
-      refreshBadgesCallback;
+  final String filename;
 
-  const RenameBadgeDialog({
-    super.key,
-    required this.currentFilename,
-    required this.badgeData,
-    required this.refreshBadgesCallback,
-  });
+  const RenameBadgeDialog({super.key, required this.filename});
 
   @override
   State<RenameBadgeDialog> createState() => _RenameBadgeDialogState();
 }
 
 class _RenameBadgeDialogState extends State<RenameBadgeDialog> {
-  late final TextEditingController _nameController;
-  String? _errorText;
-  bool _isLoading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final currentName = widget.currentFilename.endsWith('.json')
-        ? widget.currentFilename.substring(0, widget.currentFilename.length - 5)
-        : widget.currentFilename;
-    _nameController = TextEditingController(text: currentName);
-    _nameController.selection =
-        TextSelection(baseOffset: 0, extentOffset: currentName.length);
-  }
+  late final String _currentName = FileHelper.badgeName(widget.filename);
+  late final TextEditingController _controller =
+      TextEditingController.fromValue(TextEditingValue(
+    text: _currentName,
+    selection: TextSelection(baseOffset: 0, extentOffset: _currentName.length),
+  ));
+  String? _error;
+  bool _isRenaming = false;
 
   @override
   void dispose() {
-    _nameController.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
-  Future<void> _onRename() async {
-    final l10n = GetIt.instance.get<LocalizationService>().l10n;
-    final newName = _nameController.text.trim();
-
-    if (newName.isEmpty) {
-      setState(() => _errorText = l10n.badgeNameEmpty);
-      return;
-    }
-    if (FileHelper.hasPathSeparator(newName)) {
-      setState(() => _errorText = l10n.badgeNameInvalidCharacters);
-      return;
+  Future<void> _rename() async {
+    if (_isRenaming) return;
+    final l10n = context.l10n;
+    final name = _controller.text.trim();
+    if (name == _currentName) return Navigator.of(context).pop();
+    if (name.isEmpty) return setState(() => _error = l10n.badgeNameEmpty);
+    if (FileHelper.hasPathSeparator(name)) {
+      return setState(() => _error = l10n.badgeNameInvalidCharacters);
     }
 
-    final currentName = widget.currentFilename.endsWith('.json')
-        ? widget.currentFilename.substring(0, widget.currentFilename.length - 5)
-        : widget.currentFilename;
-    if (newName == currentName) {
-      Navigator.of(context).pop();
-      return;
-    }
-
-    final directory = await getApplicationDocumentsDirectory();
-    final dirList = Directory(directory.path).listSync();
-    final existingNames = dirList
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.json'))
-        .map((f) {
-      final base = f.path.split(Platform.pathSeparator).last;
-      return base.substring(0, base.length - 5);
-    }).toList();
-
-    final isDuplicate = existingNames.any(
-      (name) =>
-          name.toLowerCase() == newName.toLowerCase() &&
-          name.toLowerCase() != currentName.toLowerCase(),
-    );
-
-    if (isDuplicate) {
-      setState(() => _errorText = l10n.badgeAlreadyExists);
-      return;
-    }
-
-    setState(() {
-      _errorText = null;
-      _isLoading = true;
-    });
-
-    final success =
-        await FileHelper().renameBadge(widget.currentFilename, newName);
-
+    setState(() => _isRenaming = true);
+    final files = FileHelper();
+    final isTaken = name.toLowerCase() != _currentName.toLowerCase() &&
+        await files.uniqueBadgeName(name) != name;
+    final isRenamed =
+        !isTaken && await files.renameBadge(widget.filename, name);
     if (!mounted) return;
-    setState(() => _isLoading = false);
-
-    if (success) {
-      final updatedEntry = MapEntry('$newName.json', widget.badgeData.value);
-      await widget.refreshBadgesCallback(updatedEntry);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            GetIt.instance
-                .get<LocalizationService>()
-                .l10n
-                .badgeRenamedSuccessfully,
-          ),
-        ),
-      );
-      Navigator.of(context).pop();
-    } else {
-      if (!mounted) return;
-      setState(
-        () => _errorText =
-            GetIt.instance.get<LocalizationService>().l10n.couldNotRenameBadge,
-      );
+    if (isRenamed) {
+      ToastUtils().showToast(l10n.badgeRenamedSuccessfully);
+      return Navigator.of(context).pop('$name.json');
     }
+    setState(() {
+      _isRenaming = false;
+      _error = isTaken ? l10n.badgeAlreadyExists : l10n.couldNotRenameBadge;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final l10n = GetIt.instance.get<LocalizationService>().l10n;
-    return Dialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.small.r),
-      ),
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 16.h),
-        width: 300.w,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n.renameBadge,
-              style: TextStyle(
-                fontSize: 20.sp,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            SizedBox(height: 12.h),
-            Text(
-              l10n.newName,
-              style: TextStyle(
-                fontWeight: FontWeight.w400,
-                color: colorPrimary,
-                fontSize: 13.sp,
-              ),
-            ),
-            SizedBox(height: 6.h),
-            TextField(
-              controller: _nameController,
-              autofocus: true,
-              maxLength: 200,
-              onChanged: (_) {
-                if (_errorText != null) {
-                  setState(() => _errorText = null);
-                }
-              },
-              decoration: InputDecoration(
-                enabledBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: colorPrimary),
-                ),
-                focusedBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: colorPrimary, width: 2),
-                ),
-              ),
-            ),
-            if (_errorText != null) ...[
-              SizedBox(height: 4.h),
-              Text(
-                _errorText!,
-                style: TextStyle(
-                  color: Colors.red,
-                  fontSize: 12.sp,
-                ),
-              ),
-            ],
-            SizedBox(height: 12.h),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed:
-                      _isLoading ? null : () => Navigator.of(context).pop(),
-                  child: Text(
-                    l10n.cancel,
-                    style: TextStyle(color: colorPrimary),
-                  ),
-                ),
-                TextButton(
-                  onPressed: _isLoading ? null : _onRename,
-                  child: _isLoading
-                      ? SizedBox(
-                          width: 16.w,
-                          height: 16.h,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: colorPrimary,
-                          ),
-                        )
-                      : Text(
-                          l10n.rename,
-                          style: TextStyle(color: colorPrimary),
-                        ),
-                ),
-              ],
-            ),
-          ],
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.renameBadge),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 200,
+        decoration: InputDecoration(
+          labelText: l10n.newName,
+          errorText: _error,
         ),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        onSubmitted: (_) => _rename(),
       ),
+      actions: [
+        TextButton(
+          onPressed: _isRenaming ? null : () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        TextButton(
+          onPressed: _isRenaming ? null : _rename,
+          child: Text(l10n.rename),
+        ),
+      ],
     );
   }
 }

@@ -1,6 +1,9 @@
-import 'package:badgemagic/constants.dart';
+import 'package:badgemagic/l10n/l10n_context.dart';
+import 'package:badgemagic/providers/editor_session.dart';
 import 'package:badgemagic/providers/inline_image_provider.dart';
+import 'package:badgemagic/theme/app_colors.dart';
 import 'package:badgemagic/theme/app_radius.dart';
+import 'package:badgemagic/view/draw_badge_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -61,7 +64,7 @@ List<int> _groupRank(String assetPath) {
 
 class VectorGridView extends StatefulWidget {
   final ScrollController? controller;
-  final InlineImageProvider editor;
+  final EditorSession editor;
 
   const VectorGridView({super.key, this.controller, required this.editor});
 
@@ -80,7 +83,7 @@ class _VectorGridViewState extends State<VectorGridView> {
   void initState() {
     super.initState();
     _scrollController = widget.controller ?? ScrollController();
-    _messageController = widget.editor.getController();
+    _messageController = widget.editor.text;
     _messageController.addListener(_updateSelectionFromText);
     _updateSelectionFromText();
   }
@@ -95,6 +98,16 @@ class _VectorGridViewState extends State<VectorGridView> {
         _selectedIndices = indices;
       });
     }
+  }
+
+  /// Opens the drawing editor and puts the result into the message.
+  Future<void> _draw() async {
+    final images = context.read<InlineImageProvider>();
+    final filename = await Navigator.of(context)
+        .push(MaterialPageRoute<String>(builder: (_) => const DrawBadge()));
+    if (filename == null) return;
+    final key = images.clipartKey(filename);
+    if (key != null) await widget.editor.addClipart(key);
   }
 
   int _indexForKey(dynamic key) {
@@ -168,23 +181,12 @@ class _VectorGridViewState extends State<VectorGridView> {
           itemCount: keys.length + 1,
           itemBuilder: (context, index) {
             if (index == 0) {
-              return GestureDetector(
-                onTap: () {
-                  Navigator.pushNamed(context, '/drawBadge');
-                },
-                child: Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.small),
-                  ),
-                  surfaceTintColor: colorSurface,
-                  color: colorSurface,
-                  elevation: 2,
-                  child: Center(
-                    child: Icon(
-                      Icons.add_circle_outline_rounded,
-                      color: colorPrimary,
-                    ),
-                  ),
+              return _PickerTile(
+                onTap: _draw,
+                child: Tooltip(
+                  message: context.l10n.drawNew,
+                  child:
+                      Icon(Icons.draw_outlined, color: context.colors.accent),
                 ),
               );
             }
@@ -200,33 +202,58 @@ class _VectorGridViewState extends State<VectorGridView> {
             final bool isSelected =
                 _selectedIndices.contains(_indexForKey(imageKey));
 
-            return GestureDetector(
-              onTap: () {
-                widget.editor.insertInlineImage(imageKey);
-              },
-              child: Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.small),
-                  side: isSelected
-                      ? BorderSide(color: colorTextSecondary, width: 2)
-                      : BorderSide.none,
-                ),
-                surfaceTintColor: colorSurface,
-                color: isSelected ? colorBorder : colorSurface,
-                elevation: isSelected ? 4 : 2,
-                child: Padding(
-                  padding: const EdgeInsets.all(2.0),
-                  child: Image.memory(
-                    imageBytes,
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.none,
-                  ),
-                ),
+            return _PickerTile(
+              isSelected: isSelected,
+              onTap: () => widget.editor.addClipart(imageKey),
+              child: Image.memory(
+                imageBytes,
+                color: context.colors.onSurface,
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.none,
               ),
             );
           },
         );
       },
+    );
+  }
+}
+
+class _PickerTile extends StatelessWidget {
+  final VoidCallback onTap;
+  final bool isSelected;
+  final Widget child;
+
+  const _PickerTile({
+    required this.onTap,
+    this.isSelected = false,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = BorderRadius.circular(AppRadius.small);
+    return Padding(
+      padding: const EdgeInsets.all(2),
+      child: Material(
+        color: isSelected ? colors.muted : colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color: isSelected ? colors.textMuted : colors.border,
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: radius,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Center(child: child),
+          ),
+        ),
+      ),
     );
   }
 }

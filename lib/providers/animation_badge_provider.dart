@@ -118,10 +118,6 @@ class AnimationBadgeProvider extends ChangeNotifier {
     return [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].contains(idx);
   }
 
-  void resetToTextAnimation() {
-    setAnimationMode(LeftAnimation());
-  }
-
   void calculateDuration(int speed) {
     int idx = getAnimationIndex() ?? 0;
     int newSpeed;
@@ -182,6 +178,10 @@ class AnimationBadgeProvider extends ChangeNotifier {
     if (_timer == null) {
       startTimer();
     }
+  }
+
+  void resumeAnimation() {
+    if (_timer == null || !_timer!.isActive) startTimer();
   }
 
   void stopAnimation() {

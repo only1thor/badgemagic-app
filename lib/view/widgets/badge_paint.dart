@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:badgemagic/theme/app_radius.dart';
+import 'package:badgemagic/theme/color.dart';
 import 'package:badgemagic/utils/badge_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,7 +9,13 @@ class BadgePaint extends CustomPainter {
   BadgeUtils badgeUtils = BadgeUtils();
   final List<List<bool>> grid;
 
-  BadgePaint({required this.grid});
+  /// Marks these columns, from the first to the last, as part of a drawing.
+  final (int, int)? bounds;
+
+  BadgePaint({required this.grid, this.bounds});
+
+  bool _isInBounds(int col) =>
+      bounds != null && col >= bounds!.$1 && col <= bounds!.$2;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -24,7 +31,7 @@ class BadgePaint extends CustomPainter {
 
     final Paint rectPaint = Paint()
       ..style = PaintingStyle.fill
-      ..color = Colors.black
+      ..color = colorBadge
       ..strokeWidth = 2.0;
 
     final RRect gridRect = RRect.fromLTRBR(
@@ -36,6 +43,13 @@ class BadgePaint extends CustomPainter {
     );
 
     canvas.drawRRect(gridRect, rectPaint);
+    // Keeps the edge of the badge visible on a dark screen.
+    canvas.drawRRect(
+      gridRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = colorBadgeEdge,
+    );
 
     var cellSize = badgeWidth / grid[0].length;
 
@@ -50,7 +64,11 @@ class BadgePaint extends CustomPainter {
         var cellStartCol = cellStartX + col * (cellSize * 0.93);
 
         final Paint paint = Paint()
-          ..color = grid[row][col] ? Colors.red : Colors.grey.shade900
+          ..color = grid[row][col]
+              ? colorLed
+              : _isInBounds(col)
+                  ? colorLedMarked
+                  : colorLedOff
           ..style = PaintingStyle.fill;
 
         final Rect cellRect = Rect.fromLTWH(

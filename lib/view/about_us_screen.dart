@@ -1,8 +1,9 @@
+import 'package:badgemagic/utils/screen_orientation.dart';
+import 'package:badgemagic/theme/app_colors.dart';
 import 'package:badgemagic/constants.dart';
 import 'package:badgemagic/theme/app_radius.dart';
 import 'package:badgemagic/view/widgets/common_scaffold_widget.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:badgemagic/others/localization_service.dart';
 import 'package:get_it/get_it.dart';
@@ -22,10 +23,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
   }
 
   void _setOrientation() {
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-    ]);
+    setDefaultOrientations();
   }
 
   @override
@@ -33,7 +31,6 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
     final l10n = GetIt.instance.get<LocalizationService>().l10n;
     return CommonScaffold(
       title: l10n.aboutUs,
-      index: 5,
       body: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.all(8.0),
@@ -42,15 +39,9 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
             children: [
               Container(
                 decoration: BoxDecoration(
-                  color: colorSurface,
+                  color: context.colors.surface,
                   borderRadius: BorderRadius.circular(AppRadius.medium),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: colorShadow,
-                      offset: Offset(0, 1),
-                      blurRadius: 2.0,
-                    ),
-                  ],
+                  border: Border.all(color: context.colors.border),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(16.0),
@@ -73,7 +64,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                         style: GoogleFonts.sora(
                           wordSpacing: 3,
                           fontWeight: FontWeight.w400,
-                          color: colorOnSurface,
+                          color: context.colors.onSurface,
                           fontSize: 12,
                         ),
                         softWrap: true,
@@ -87,7 +78,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                               l10n.developedBy,
                               style: GoogleFonts.sora(
                                 fontWeight: FontWeight.w500,
-                                color: colorTextSecondary,
+                                color: context.colors.textMuted,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -101,7 +92,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                                 l10n.fossasiaContributors,
                                 style: GoogleFonts.sora(
                                   fontWeight: FontWeight.w500,
-                                  color: colorPrimary,
+                                  color: context.colors.accent,
                                   decoration: TextDecoration.underline,
                                 ),
                                 overflow: TextOverflow.ellipsis,
@@ -117,14 +108,8 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
               SizedBox(height: 10),
               Container(
                 decoration: BoxDecoration(
-                  color: colorSurface,
-                  boxShadow: [
-                    BoxShadow(
-                      blurRadius: 1,
-                      color: colorShadow,
-                      offset: Offset(0, 1),
-                    )
-                  ],
+                  color: context.colors.surface,
+                  border: Border.all(color: context.colors.border),
                   borderRadius: BorderRadius.circular(AppRadius.small),
                 ),
                 child: Material(
@@ -139,7 +124,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                           style: GoogleFonts.sora(
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
-                            color: colorTextSecondary,
+                            color: context.colors.textMuted,
                           ),
                         ),
                       ),
@@ -154,7 +139,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                           style: GoogleFonts.sora(
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
-                            color: colorOnSurface,
+                            color: context.colors.onSurface,
                           ),
                         ),
                         subtitle: Text(
@@ -162,7 +147,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                           style: GoogleFonts.sora(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
-                            color: colorTextSecondary,
+                            color: context.colors.textMuted,
                           ),
                           softWrap: true,
                         ),
@@ -176,14 +161,8 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
               SizedBox(height: 10),
               Container(
                 decoration: BoxDecoration(
-                  color: colorSurface,
-                  boxShadow: [
-                    BoxShadow(
-                      blurRadius: 1,
-                      color: colorShadow,
-                      offset: Offset(0, 1),
-                    )
-                  ],
+                  color: context.colors.surface,
+                  border: Border.all(color: context.colors.border),
                   borderRadius: BorderRadius.circular(AppRadius.small),
                 ),
                 child: Material(
@@ -198,7 +177,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                           style: GoogleFonts.sora(
                             fontSize: 18,
                             fontWeight: FontWeight.w500,
-                            color: colorTextSecondary,
+                            color: context.colors.textMuted,
                           ),
                         ),
                       ),
@@ -213,7 +192,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                           style: GoogleFonts.sora(
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
-                            color: colorOnSurface,
+                            color: context.colors.onSurface,
                           ),
                         ),
                         subtitle: Text(
@@ -221,7 +200,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                           style: GoogleFonts.sora(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
-                            color: colorTextSecondary,
+                            color: context.colors.textMuted,
                           ),
                           softWrap: true,
                         ),
@@ -229,17 +208,17 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                             'https://github.com/fossasia/badgemagic-app/blob/development/LICENSE'),
                       ),
                       ListTile(
-                        leading: const Icon(
+                        leading: Icon(
                           Icons.description_outlined,
                           size: 38,
-                          color: colorOnSurface,
+                          color: context.colors.onSurface,
                         ),
                         title: Text(
                           l10n.openSourceLicenses,
                           style: GoogleFonts.sora(
                             fontSize: 16,
                             fontWeight: FontWeight.w500,
-                            color: colorOnSurface,
+                            color: context.colors.onSurface,
                           ),
                         ),
                         subtitle: Text(
@@ -247,7 +226,7 @@ class _AboutUsScreenState extends State<AboutUsScreen> {
                           style: GoogleFonts.sora(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
-                            color: colorTextSecondary,
+                            color: context.colors.textMuted,
                           ),
                           softWrap: true,
                         ),

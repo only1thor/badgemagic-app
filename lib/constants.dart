@@ -5,7 +5,6 @@ export 'package:badgemagic/theme/color.dart';
 
 const homeScreenTitleKey = "bm_hm_title";
 const drawBadgeScreen = "bm_db_screen";
-const savedClipartScreen = "bm_sc_screen";
 const savedBadgeScreen = "bm_sb_screen";
 
 const String aniSplitting = 'assets/animations/ic_anim_animation.gif';

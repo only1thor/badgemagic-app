@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:badgemagic/view/widgets/badge_clipart_picker.dart';
 import 'package:badgemagic/view/widgets/draw_badge.dart';
 import 'package:extended_text_field/extended_text_field.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,162 +23,66 @@ void main() async {
   group('E2E Group', () {
     testWidgets('Take Screenshots', (tester) async {
       app.main();
-      await tester.pumpAndSettle();
 
-      final homeScreenTitle = find.byKey(const ValueKey(homeScreenTitleKey));
-      final savedBadgeScreenTitle =
-          find.byKey(const ValueKey(savedBadgeScreen));
-      final drawBadgeScreenTitle = find.byKey(const ValueKey(drawBadgeScreen));
+      // The preview is always animated, so pumpAndSettle would never end.
+      Future<void> settle() async {
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
 
-      await pumpUntilFound(tester, homeScreenTitle);
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      await binding.takeScreenshot('1_home_screen');
-
-      final transitionTabText = find.text('Transition');
-      await tester.tap(transitionTabText);
-      await tester.pumpAndSettle();
-
-      final fixedAnimationContainer = find.text('Fixed');
-      await tester.tap(fixedAnimationContainer);
-      await tester.pumpAndSettle();
-
-      final speedTabText = find.text('Speed');
-      await tester.tap(speedTabText);
-      await tester.pumpAndSettle();
+      Future<void> tapAndSettle(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await settle();
+      }
 
       final inputField = find.byType(ExtendedTextField);
-      await tester.tap(inputField);
-      await tester.pumpAndSettle();
-      tester.testTextInput.enterText('Hello');
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
+      Future<void> typeMessage(String text) async {
+        await tapAndSettle(inputField);
+        tester.testTextInput.enterText(text);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await settle();
+      }
+
+      await pumpUntilFound(
+          tester, find.byKey(const ValueKey(homeScreenTitleKey)));
+      await settle();
+      await binding.takeScreenshot('1_home_screen');
+
+      await tapAndSettle(find.text('Fixed'));
+      await typeMessage('Hello');
       await binding.takeScreenshot('2_text_badge');
+      await tapAndSettle(find.text('Save'));
 
-      final saveButton = find.text('Save');
-      await tester.tap(saveButton);
-      await tester.pumpAndSettle();
-
-      final saveBadgeButton = find.byWidgetPredicate(
-        (widget) =>
-            widget is TextButton &&
-            widget.child is Text &&
-            (widget.child as Text).data == 'Save',
-      );
-      await tester.tap(saveBadgeButton);
-      await tester.pumpAndSettle();
-
-      await tester.tap(inputField);
-      await tester.pumpAndSettle();
-      tester.testTextInput.enterText('');
-      await tester.pumpAndSettle();
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-
-      final prefixIcon = find.byIcon(Icons.tag_faces_outlined);
-      await tester.tap(prefixIcon);
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-
-      final gridViewCard = find.byWidgetPredicate(
-        (widget) =>
-            widget is Card &&
-            widget.child is Padding &&
-            (widget.child as Padding).child is Image,
-      );
-
-      final targetCard = gridViewCard.at(18);
-      await tester.tap(targetCard);
-      await tester.pumpAndSettle();
-      await tester.tap(prefixIcon);
-      await tester.pumpAndSettle();
-
-      final effectsTabText = find.text('Effects');
-      await tester.tap(effectsTabText);
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
+      await tapAndSettle(find.text('New badge').last);
+      await tapAndSettle(find.byIcon(Icons.tag_faces_outlined));
+      final clipart = find.descendant(
+          of: find.byType(BadgeClipartPicker), matching: find.byType(Image));
+      await tapAndSettle(clipart.at(18));
+      await tapAndSettle(find.byIcon(Icons.close));
       await binding.takeScreenshot('3_emoji_badge');
+      await tapAndSettle(find.text('Save'));
 
-      await tester.tap(saveButton);
-      await tester.pumpAndSettle();
-
-      await tester.tap(saveBadgeButton);
-      await tester.pumpAndSettle();
-
-      final invertEffectContainer = find.text('Invert');
-      await tester.tap(invertEffectContainer);
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
+      await tapAndSettle(find.text('Invert'));
       await binding.takeScreenshot('4_inverted_emoji_badge');
+      await tapAndSettle(find.text('Invert'));
 
-      await tester.tap(invertEffectContainer);
-      await tester.pumpAndSettle();
-      await tester.tap(speedTabText);
-      await tester.pumpAndSettle();
-
-      ScaffoldState state = tester.firstState(find.byType(Scaffold));
-      state.openDrawer();
-      await tester.pumpAndSettle();
-      final savedBadgesText = find.text('Saved Badges');
-      await tester.tap(savedBadgesText);
-      await pumpUntilFound(tester, savedBadgeScreenTitle);
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
+      await tapAndSettle(find.text('Saved'));
+      await pumpUntilFound(
+          tester, find.byKey(const ValueKey(savedBadgeScreen)));
       await binding.takeScreenshot('5_saved_badges');
-
-      final playButton = find
-          .byWidgetPredicate(
-            (widget) =>
-                widget is IconButton &&
-                widget.icon is Image &&
-                (widget.icon as Image).image is AssetImage &&
-                ((widget.icon as Image).image as AssetImage).assetName ==
-                    "assets/icons/t_play.png",
-          )
-          .at(1);
-      await tester.tap(playButton);
-      await tester.pumpAndSettle();
-      final badgeSwitch = find.byType(Switch).at(1);
-      await tester.tap(badgeSwitch);
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
+      await tapAndSettle(find.text('Select'));
+      await tapAndSettle(find.byType(Checkbox).first);
       await binding.takeScreenshot('6_saved_badges_clicked');
 
-      state = tester.firstState(find.byType(Scaffold));
-      state.openDrawer();
-      await tester.pumpAndSettle();
-      final drawBadgeText = find.text('Draw Clipart');
-      await tester.tap(drawBadgeText);
-      await pumpUntilFound(tester, drawBadgeScreenTitle);
-
-      final badgeFinder = find.byWidgetPredicate(
-        (widget) => widget is BMBadge,
-      );
-      await tester.drag(badgeFinder, const Offset(50, 0));
-      await tester.pumpAndSettle();
-      await tester.drag(badgeFinder, const Offset(-50, 0));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
+      await tapAndSettle(find.text('Clipart'));
+      await tapAndSettle(find.text('Draw new'));
+      await pumpUntilFound(tester, find.byKey(const ValueKey(drawBadgeScreen)));
+      final badge = find.byType(BMBadge);
+      await tester.drag(badge, const Offset(50, 0));
+      await tester.drag(badge, const Offset(-50, 0));
+      await settle();
       await binding.takeScreenshot('7_draw_badge');
     });
   });
