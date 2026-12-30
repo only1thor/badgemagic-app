@@ -18,6 +18,9 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   static const double _wideWidth = 840;
+
+  /// Keeps phones that are held sideways out of the wide layout.
+  static const double _wideMinHeight = 500;
   static const double _savedPanelWidth = 372;
 
   // Keep the screens alive when a resize moves them to the other layout.
@@ -45,13 +48,19 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final isWide = MediaQuery.sizeOf(context).width >= _wideWidth;
     return PopScope(
       canPop: _page == _Page.create,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _open(_Page.create);
       },
-      child: isWide ? _buildWide() : _buildNarrow(),
+      // The constraints, unlike the window size, are never out of date while
+      // the screen turns.
+      child: LayoutBuilder(
+        builder: (context, constraints) => constraints.maxWidth >= _wideWidth &&
+                constraints.maxHeight >= _wideMinHeight
+            ? _buildWide()
+            : _buildNarrow(),
+      ),
     );
   }
 

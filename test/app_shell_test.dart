@@ -194,6 +194,18 @@ void main() {
     await tester.closeApp();
   });
 
+  testWidgets('A large phone keeps the bottom bar when it is turned',
+      (tester) async {
+    await pumpApp(tester, screen: const Size(440, 956));
+    tester.view.physicalSize = const Size(956, 440) * 3;
+    tester.view.padding =
+        const FakeViewPadding(left: 62 * 3, right: 62 * 3, bottom: 21 * 3);
+    await tester.settle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.closeApp();
+  });
+
   testWidgets('Settings switch the app to the dark theme', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.text('Settings'));
