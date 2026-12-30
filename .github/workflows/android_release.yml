@@ -1,0 +1,76 @@
+name: Android Release
+
+# Publishes a signed APK as a GitHub release, so that forks can be installed
+# and updated with apps such as Obtainium.
+#
+# Requires one repository secret, SIGNING_PASSWORD, with at least 20
+# characters. The signing key itself is created on the first run.
+
+on:
+  push:
+    branches: ["development"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One at a time, so that two first runs cannot both create a key.
+concurrency:
+  group: android-release
+
+jobs:
+  release:
+    name: Release APK
+    if: ${{ github.repository != 'fossasia/badgemagic-app' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ALIAS: badgemagic
+      VERSION_NAME: 1.0.${{ github.run_number }}
+      VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          java-version: 21
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Prepare Signing Key
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: bash scripts/prep-fork-key.sh
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          cache: true
+          flutter-version-file: pubspec.yaml
+
+      - name: Build APK
+        env:
+          STORE_PASS: ${{ secrets.SIGNING_PASSWORD }}
+          KEY_PASS: ${{ secrets.SIGNING_PASSWORD }}
+        run: flutter build apk --release --build-name "$VERSION_NAME" --build-number "$VERSION_CODE"
+
+      - name: Check Signature
+        run: |
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Remove Signing Key
+        if: always()
+        run: rm -f android/key.jks
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="badge-magic-$VERSION_NAME.apk"
+          mv build/app/outputs/flutter-apk/app-release.apk "$apk"
+          gh release create "v$VERSION_NAME" "$apk" \
+            --target "$GITHUB_SHA" \
+            --title "Badge Magic $VERSION_NAME" \
+            --generate-notes --latest
